@@ -49,6 +49,8 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.NoToneMapping;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .2, far);
+  // Fondo de respaldo visible incluso en móviles cuyo GPU no compile el shader del cielo.
+  scene.background = new THREE.Color(0x5aaed8);
   const v3 = a => new THREE.Vector3(...a), sunDir = v3(P.sun).normalize();
   const moonDir = v3(P.sun).negate().normalize();
   const uniforms = { uSun: { value: sunDir }, uMoon: { value: moonDir }, uMoonCol: { value: new THREE.Vector3(.12,.17,.28) }, uSunCol: { value: v3(P.sunColor).multiplyScalar(P.power / Math.PI) }, uZenith: { value: v3(P.zenith) }, uHorizon: { value: v3(P.horizon) }, uGlow: { value: v3(P.glow) }, uGround: { value: v3(P.ground) }, uTime: { value: 0 }, uHaze: { value: P.haze }, uHazeH: { value: P.hazeHeight } };
@@ -129,6 +131,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
       c+=uSunCol*9.*smoothstep(.99985,.99993,sunDot)*(1.-clouds.a*.6);
       float moonDot=dot(d,uMoon);
       c+=uMoonCol*(2.8*smoothstep(.99972,.99988,moonDot)+.025*pow(max(moonDot,0.),18.));
+      c=max(c,max(uZenith*.72,vec3(.025,.065,.13)));
       gl_FragColor=vec4(d.y<0.?mix(c,uGround,smoothstep(0.,-.25,d.y)):c,1.);
     }` }));
   sky.frustumCulled = false; sky.renderOrder = 100; scene.add(sky);
@@ -169,7 +172,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
     uniforms.uHaze.value=THREE.MathUtils.lerp(PALETTES.night.haze,PALETTES.noon.haze,daylight);
     uniforms.uHazeH.value=THREE.MathUtils.lerp(PALETTES.night.hazeHeight,PALETTES.noon.hazeHeight,daylight);
     sky.material.uniforms.uStars.value=(1-smooth(-.16,.10,height))*(1-storm*.8);
-    sky.material.uniforms.uClouds.value=1+storm*.48;
+    sky.material.uniforms.uClouds.value=cloudsEnabled?1+storm*.48:0;
     scene.environmentIntensity=(.18+.82*daylight)*(1-storm*.25);
     updateSunBasis();
     return { daylight, twilight, sunHeight:height, night:1-daylight };
@@ -182,15 +185,15 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   const target = (w, h, o = {}) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
   const down = pass(`uniform sampler2D t; uniform vec2 px; uniform float first; void main(){ vec3 c=vec3(0.); float w=0.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec3 s=texture2D(t,vUv+vec2(x,y)*px).rgb; if(!(dot(s,s)<1e8)) s=vec3(0.); /* one broken pixel would spread over the whole picture */ s=clamp(s,0.,40.); float k=(2.-abs(float(x)))*(2.-abs(float(y))); if(first>0.) k/=1.+max(s.r,max(s.g,s.b)); c+=s*k; w+=k; } c/=w; if(first>0.){ float l=max(c.r,max(c.g,c.b)); c*=smoothstep(.75,2.2,l); } gl_FragColor=vec4(c,1.); }`, { t: { value: null }, px: { value: new THREE.Vector2() }, first: { value: 0 } });
   const up = pass(`uniform sampler2D t,b; uniform vec2 px; void main(){ vec3 c=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) c+=texture2D(b,vUv+vec2(x,y)*px).rgb*(2.-abs(float(x)))*(2.-abs(float(y)))/16.; gl_FragColor=vec4(texture2D(t,vUv).rgb+c*.85,1.); }`, { t: { value: null }, b: { value: null }, px: { value: new THREE.Vector2() } });
-  const look = { exposure: P.exposure, bloom: .085, shafts: .075, vignette: .34, grain: .022, saturation: 1.06, sharp: .16, contrast: .22, speed: 0, fade: 0 };
-  const finish = pass(`uniform sampler2D t,b; uniform vec3 sunAt,shade; uniform float exposure,bloom,shafts,vignette,grain,saturation,speed,fade,sharp,contrast,time,wide;
+  const look = { exposure: P.exposure, bloom: .085, shafts: .075, vignette: .34, grain: .022, saturation: 1.06, sharp: .16, contrast: .22, speed: 0, fade: 0, fxaa: 1 };
+  const finish = pass(`uniform sampler2D t,b; uniform vec3 sunAt,shade; uniform float exposure,bloom,shafts,vignette,grain,saturation,speed,fade,sharp,contrast,time,wide,fxaa;
     float dice(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
     vec3 tone(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
     void main(){ vec2 m=vUv-.5; vec3 c; float r=length(m*vec2(1.,1./wide)), k=speed*smoothstep(.3,.7,r)*.026, o=dice(gl_FragCoord.xy+time*61.);
       if(k>.0008){ c=vec3(0.); for(int i=0;i<8;i++) c+=texture2D(t,vUv-m*k*(float(i)+o)/8.).rgb; c/=8.; } else c=texture2D(t,vUv).rgb;
       if(!(dot(c,c)<1e8)) c=vec3(.5);
       // FXAA: suaviza contornos de alto contraste incluso en los niveles gráficos móviles.
-      {
+      if(fxaa>0.5){
         vec2 px=1./vec2(textureSize(t,0));
         vec3 nw=texture2D(t,vUv+vec2(-1.,-1.)*px).rgb, ne=texture2D(t,vUv+vec2(1.,-1.)*px).rgb;
         vec3 sw=texture2D(t,vUv+vec2(-1.,1.)*px).rgb, se=texture2D(t,vUv+vec2(1.,1.)*px).rgb;
@@ -219,10 +222,10 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
 
   // ---------- quality: measured, never guessed from the device's name ----------
   const RUNGS = [[.55, 2, 1024], [.7, 2, 1024], [.85, 2, 2048], [1, 4, 2048], [1.35, 4, 4096], [1.75, 4, 4096], [2, 4, 4096]]; // pixels per CSS pixel, MSAA, shadow map
-  const small = matchMedia('(hover: none) and (pointer: coarse)').matches; let began = false, rung = small ? 1 : 4, wait = 4, good = 0, bad = 0; const late = [];
+  const small = matchMedia('(hover: none) and (pointer: coarse)').matches; let began = false, rung = small ? 1 : 4, wait = 4, good = 0, bad = 0, aaSamples = 0, cloudsEnabled = true; const late = [];
   try { const k = localStorage.getItem('quality'); if (k !== null) rung = clamp(+k || 0, 0, RUNGS.length - 1); } catch {}
   function resize() {
-    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, [s, samples, shadow] = RUNGS[rung], k = Math.min(s * (small ? 1.7 : 1), Math.max(1, devicePixelRatio), Math.sqrt(5.2e6 / (w * h))) * (+canvas.dataset.scale || 1);
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, [s, rungSamples, shadow] = RUNGS[rung], samples = aaSamples, k = Math.min(s * (small ? 1.7 : 1), Math.max(1, devicePixelRatio), Math.sqrt(5.2e6 / (w * h))) * (+canvas.dataset.scale || 1);
     W = Math.max(8, Math.round(w * k)); H = Math.max(8, Math.round(h * k)); renderer.setPixelRatio(1); renderer.setSize(W, H, false); camera.aspect = w / h; camera.updateProjectionMatrix();
     [hdr, ...mips, ...ups].forEach(t => t?.dispose()); hdr = target(W, H, { samples, depthBuffer: true }); mips = []; ups = [];
     for (let i = 1; i <= 6; i++) { mips.push(target(Math.max(2, W >> i), Math.max(2, H >> i))); if (i < 6) ups.push(target(Math.max(2, W >> i), Math.max(2, H >> i))); }
@@ -230,9 +233,11 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   }
   function judge(dt) { // slow to climb, quick to step down, and it waits longer after each failed climb, so it never flickers between two levels
     if (dt > .25) return; late.push(dt); if (late.length < (began ? 60 : 24)) return; const slow = late.filter(x => x > .0215).length / late.length; began = true; late.length = 0; const was = rung;
-    if (slow > .25) { good = 0; if (++bad > 1 && rung) { rung--; bad = 0; wait = Math.min(wait * 2, 600); } } else { bad = 0; if (slow < .04 && ++good > wait && rung < RUNGS.length - 1) { rung++; good = 0; } }
+    if (slow > .25) { good = 0; if (++bad > 1 && rung) { rung--; bad = 0; wait = Math.min(wait * 2, 600); } } else { bad = 0; good = 0; }
     if (rung !== was) { resize(); try { localStorage.setItem('quality', rung); } catch {} }
   }
+  function setAntialiasing(samples){ aaSamples=[0,2,4].includes(Number(samples))?Number(samples):0; resize(); }
+  function setClouds(enabled){ cloudsEnabled=!!enabled; sky.material.uniforms.uClouds.value=cloudsEnabled?1:0; }
   const at = new THREE.Vector3();
   renderer.info.autoReset = false;
   function render() { renderer.info.reset();
@@ -254,7 +259,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
     globalThis.__game = { stop() { dead = true; }, play(s, draw = true) { for (let t = 0; t < s; t += 1 / 30) tick(1 / 30, false); if (draw) render(); }, world, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, rung, w: W, h: H }) };
     requestAnimationFrame(loop);
   }
-  const world = { THREE, scene, camera, renderer, uniforms, look, palette: P, sunDir, sun, moonLight, material, texture, ready: () => Promise.all(loading), shadowAt, setDayCycle, run, render, resize, SKY };
+  const world = { THREE, scene, camera, renderer, uniforms, look, palette: P, sunDir, sun, moonLight, material, texture, ready: () => Promise.all(loading), shadowAt, setDayCycle, setAntialiasing, setClouds, run, render, resize, SKY };
   return world;
 }
 
