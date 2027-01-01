@@ -486,7 +486,22 @@ function swim(dt,k){ const x=axisX(k), y=axisY(k), s=Math.sin(man.yaw), c=Math.c
  $('hint').textContent=sw.y>-3&&Math.hypot(sw.x-p.x,sw.z-p.z)<14?'Saca la cabeza, mira al barco y salta (J)':'Busca perlas y cofres de naufragio · O₂ '+Math.ceil(o2)+' s'; hud(); }
 
 // cañones, humo, sonido
-const smoke=createParticles(world,{color:[.6,.55,.5],gravity:-.5,opacity:.6,max:1500});
+// Nubes con volumen: atlas 4x4 con densidad y luz propia (lateral en R, cenital en G)
+function makePuffs(){
+ const N=64,S=N*4,data=new Uint8Array(S*S*4);
+ const hash=(x,y)=>{const v=Math.sin(x*127.1+y*311.7)*43758.5453;return v-Math.floor(v);};
+ const noise=(x,y)=>{const i=Math.floor(x),j=Math.floor(y),f=x-i,g=y-j,u=f*f*(3-2*f),w=g*g*(3-2*g);return (hash(i,j)*(1-u)+hash(i+1,j)*u)*(1-w)+(hash(i,j+1)*(1-u)+hash(i+1,j+1)*u)*w;};
+ for(let c=0;c<16;c++){
+  const d=new Float32Array(N*N);
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const u=x/N*2-1,v=y/N*2-1,n=noise(u*3+c*7.3,v*3)*.6+noise(u*7+c*3.1,v*7)*.28+noise(u*15,v*15+c)*.12;
+   d[y*N+x]=Math.min(1,Math.max(0,(1-Math.hypot(u,v)*1.25+(n-.5)*1.1)*1.8));}
+  const light=(x,y,dx,dy)=>{let sum=0;for(let k=1;k<=7;k++){const X=x+dx*k*4,Y=y+dy*k*4;if(X<N&&Y<N)sum+=d[Y*N+X];}return Math.exp(-sum*.42);};
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const at=((Math.floor(c/4)*N+y)*S+(c%4)*N+x)*4;data[at]=light(x,y,1,0)*255;data[at+1]=light(x,y,0,1)*255;data[at+3]=d[y*N+x]*255;}
+ }
+ const t=new THREE.DataTexture(data,S,S);t.magFilter=t.minFilter=THREE.LinearFilter;t.needsUpdate=true;return t;
+}
+const puffTex=makePuffs();
+const smoke=createParticles(world,{color:[.72,.69,.66],gravity:-.5,opacity:.7,max:1500,puffs:puffTex});
 const spray=createParticles(world,{color:[.12,.42,.5],gravity:4.8,opacity:.52,max:1100});
 const bladeSparks=createParticles(world,{color:[1,.58,.18],gravity:-2.8,opacity:.88,max:420,drag:2.4});
 const cannonFire=createParticles(world,{color:[1,.27,.035],gravity:-.6,opacity:.92,max:720,drag:2.8});
@@ -697,7 +712,11 @@ world.ready().then(()=>{document.documentElement.dataset.pbr='ready';}).catch(e=
 
 // --- Multijugador: Coop (mismo barco) y PvE (dos barcos) ---
 const NET={link:null,peer:null,other:null,avatar:null,tick:0,echo:false};
-const localShoot=shoot;
+const plainShoot=shoot;
+function localShoot(from,to,mine){ plainShoot(from,to,mine);
+ const a=from.position,l=Math.hypot(to.x-a.x,to.z-a.z)||1,dx=(to.x-a.x)/l,dz=(to.z-a.z)/l;
+ for(let i=0;i<12;i++){const f=R(2,11);smoke.emit(a.x+dx*6,3+R(-.3,.5),a.z+dz*6,dx*f+R(-1.5,1.5),R(0,1.6),dz*f+R(-1.5,1.5),R(1.4,3.4),R(1.2,2.6));}
+}
 shoot=function(from,to,mine){ localShoot(from,to,mine); const l=NET.link; if(l&&mine&&!NET.echo&&l.ws.readyState===1){const a=from.position;l.ws.send(JSON.stringify({t:'fire',x:a.x,z:a.z,tx:to.x,tz:to.z}));} };
 function netJoin(l){
  NET.link=l; NET.peer=null; let n=0;
@@ -747,6 +766,7 @@ function netStep(dt){
 }
 // --- Estela, olas y salpicaduras ---
 const foam=createParticles(world,{color:[.9,.97,1],gravity:3.5,drag:1.4,opacity:.8,max:2600});
+const mist=createParticles(world,{color:[.92,.97,1],gravity:.5,drag:1.8,opacity:.34,max:900,puffs:puffTex});
 const waveGeo=new THREE.CircleGeometry(1,10).rotateX(-Math.PI/2), wakes=[], lastPos=new WeakMap();
 for(let i=0;i<220;i++){const m=new THREE.Mesh(waveGeo,new THREE.MeshBasicMaterial({color:0xcfeef5,transparent:true,opacity:0,depthWrite:false}));m.visible=false;m.renderOrder=150;scene.add(m);wakes.push({m,age:9,life:1,vx:0,vz:0,a:0});}
 let wakeAt=0;
@@ -761,6 +781,7 @@ function shipWake(o,h,dt){
   for(let i=0;i<Math.ceil(5*k);i++){const [x,z]=at(R(8,11),side*R(.8,2.6)),out=side*R(2,6)*k;foam.emit(x,wave(x,z,time)+.4,z,rx*out+fx*s.v*.35,R(1.5,6)*k,rz*out+fz*s.v*.35,R(.35,1.1),R(.5,1.1));}
  }
  s.t+=dt; if(s.t<.09)return; s.t=0;
+ for(const [f,r] of [[10,-2.5],[10,2.5],[-11,0]]){const [x,z]=at(f,r);mist.emit(x,wave(x,z,time)+.7,z,rx*r*.5*k+R(-.6,.6),R(.4,1.8)*k,rz*r*.5*k+R(-.6,.6),R(1.6,3.2)*(.5+k),R(.8,1.5));}
  for(const side of [-1,1]){const [x,z]=at(6,side*4.6);addWake(x,z,h,rx*side*3.2*k,rz*side*3.2*k,.5*k);}
  const [x,z]=at(-11,R(-1.5,1.5));addWake(x,z,h,0,0,.38*k);
  for(let i=0;i<4;i++)foam.emit(x+R(-2,2),wave(x,z,time)+.2,z+R(-2,2),R(-1,1),R(.5,2.5)*k,R(-1,1),R(.4,1),R(.6,1.3));
@@ -770,7 +791,7 @@ function wakeStep(dt){
  shipWake(me.o,me.h,dt); if(NET.other)shipWake(NET.other,NET.other.rotation.y,dt); for(const f of foes)if(!f.sinking)shipWake(f.o,f.h,dt);
  for(const w of wakes){if(!w.m.visible)continue;w.age+=dt;const t=w.age/w.life;if(t>=1){w.m.visible=false;continue;}
   const q=w.m.position;q.x+=w.vx*dt;q.z+=w.vz*dt;q.y=wave(q.x,q.z,time)+.22;w.m.scale.set(.7+t*1.8,1,1.6+t*2.6);w.m.material.opacity=w.a*(1-t);}
- foam.update();
+ foam.update();mist.update();
 }
 // --- Palancas para teléfono: velocidad (izquierda) y timón (derecha) ---
 const touch=matchMedia('(pointer:coarse)').matches;
