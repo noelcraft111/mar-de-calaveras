@@ -267,6 +267,49 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
   #panel p{font-size:12.5px;margin-bottom:12px}
   #go{min-height:42px;padding:10px 24px;font-size:14px}
 }
+/* Menú unificado de Misiones, Tripulación y Barco */
+#menuToggle{border-color:rgba(242,210,139,.72)!important;color:var(--brass-hi)!important}
+#shipMenu{
+  position:fixed;inset:0;z-index:25;display:grid;place-items:center;
+  padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  background:rgba(4,10,16,.62);backdrop-filter:blur(6px)
+}
+#shipCard{
+  width:min(460px,94vw);max-height:84vh;overflow:auto;border-radius:16px;
+  background:linear-gradient(160deg,rgba(33,22,16,.96),rgba(14,22,28,.96));
+  border:1.5px solid rgba(201,157,85,.68);
+  box-shadow:inset 0 1px 0 rgba(255,232,184,.22),0 22px 60px rgba(0,0,0,.6);
+  padding:16px;color:var(--ink);font:500 13px/1.45 system-ui,-apple-system,"Segoe UI",Arial,sans-serif
+}
+.menuHead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.menuHead h2{margin:0;font:700 20px/1.1 Georgia,serif;color:var(--brass-hi)}
+#menuClose{min-width:38px;min-height:38px;padding:6px 10px;border-radius:9px;font-size:15px}
+.menuTabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
+.menuTab{
+  padding:9px 6px;border-radius:9px;font:700 12px/1 system-ui,sans-serif;
+  background:rgba(12,20,26,.7);border:1px solid rgba(201,157,85,.3);color:var(--ink-dim)
+}
+.menuTab.active{
+  background:linear-gradient(180deg,rgba(104,70,30,.92),rgba(48,30,14,.94));
+  border-color:var(--brass-hi);color:var(--brass-hi)
+}
+.menuPane{display:flex;flex-direction:column;gap:10px}
+.menuBox{
+  padding:11px 12px;border-radius:11px;
+  background:rgba(10,18,24,.72);border:1px solid rgba(201,157,85,.28)
+}
+.menuBox strong{display:block;color:var(--brass-hi);font-size:13px;margin-bottom:4px}
+.menuBox small{display:block;color:var(--ink-dim);font-size:11.5px}
+.menuAction{
+  width:100%;min-height:46px;padding:11px 14px;border-radius:10px;
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  background:linear-gradient(180deg,#e9c779,#bd8b3d 58%,#8d6122);
+  color:#231309;border:1.5px solid #ffe4a3;font:800 13px/1 system-ui,sans-serif
+}
+.menuAction.alt{
+  background:linear-gradient(180deg,rgba(32,48,60,.9),rgba(16,26,34,.92));
+  color:var(--ink);border:1px solid rgba(201,157,85,.55)
+}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 </style></head><body>
 <canvas id="view"></canvas>
@@ -277,8 +320,9 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
 <div id="oxygen" hidden>OXÍGENO <b id="oxygenSeconds">40</b>s<div id="oxygenTrack"><i id="oxygenFill"></i></div></div>
 <div id="panel"><h1 id="head">Mar de Calaveras</h1><p id="text">El océano esconde riquezas, ruinas y naufragios. Explora las islas, recupera reliquias, bucea por tesoros hundidos, aborda barcos rivales y captura sus cubiertas.<br><br>Móvil: joystick para moverte, arrastra para mirar. PC: WASD + ratón · E: timón/interactuar · J: saltar/abordar · 1: espada · F: atacar · Espacio: cañones · P: pausa.</p><button id="go">Zarpar</button></div>
 <div id="topbuttons">
-  <button id="mute" aria-label="Silenciar o activar sonido">♫ Sonido</button>
-  <button id="pause" aria-label="Pausar partida">Ⅱ Pausa</button>
+  <button id="menuToggle" aria-label="Abrir diario de barco: misiones, tripulación y mejoras">☰ Menú</button>
+  <button id="mute" aria-label="Silenciar o activar sonido">♫</button>
+  <button id="pause" aria-label="Pausar partida">Ⅱ</button>
   <button id="full" aria-label="Pantalla completa"><svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
 </div>
 <div id="aim" aria-hidden="true"></div>
@@ -295,20 +339,79 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
   <div class="slot empty" aria-label="Espacio de objeto vacío 4"><span class="key">4</span><span class="glyph"><svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v12M6 12h12"/></svg></span><span class="itemName">Vacío</span></div>
 </div>
 
+<!-- Controles táctiles limpios: joystick izquierda, Saltar en su anclaje histórico, acciones esenciales derecha -->
 <div id="pad" hidden>
   <div id="joystick" role="application" aria-label="Joystick para moverte"><div id="joystickRing"></div><div id="joystickKnob"></div></div>
   <button data-k="Space" aria-label="Disparar cañones" style="right:12px"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c2 3.2 5 5.2 5 9a5 5 0 1 1-10 0c0-2.1 1.1-3.8 2.2-5 .3 1.8 1.4 2.5 2.1 2.8-.1-2.5.4-4.7.7-6.8z" fill="rgba(255,168,76,.45)"/></svg></button>
   <button data-k="KeyF" id="attackButton" aria-label="Atacar con espada" title="Atacar" hidden style="right:12px;margin-bottom:64px"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 4l-9.5 9.5M14 5l5-1-1 5M6 14l4 4M4.5 19.5l3.2-3.2"/></svg></button>
   <button data-k="KeyE" aria-label="Interactuar o usar timón" style="right:74px;margin-bottom:64px"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8"/></svg></button>
   <button data-k="KeyJ" aria-label="Saltar o abordar" title="Saltar" style="right:74px"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5"/></svg></button>
-  <button data-k="KeyR" aria-label="Mejorar barco" style="right:136px"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16l6-6 6 6M6 11l6-6 6 6"/></svg><span class="btnTag">R</span></button>
-  <button data-k="KeyM" aria-label="Encargos" style="right:12px;bottom:calc(150px + env(safe-area-inset-bottom))"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M8 9h7M8 13h7M8 17h4"/></svg></button>
-  <button data-k="KeyH" aria-label="Contratar marinero" style="right:74px;bottom:calc(150px + env(safe-area-inset-bottom))"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="8" r="3.2"/><path d="M3.5 19c0-3 2.7-5.2 6-5.2s6 2.2 6 5.2M18 8v6M15 11h6"/></svg></button>
-  <button data-k="KeyC" aria-label="Personalizar barco" style="right:136px;bottom:calc(150px + env(safe-area-inset-bottom))"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5.5" r="2.2"/><path d="M12 7.7V20M8.5 11h7M5 14a7 7 0 0 0 14 0"/></svg></button>
-  <button data-k="KeyG" aria-label="Asignar funciones a la tripulación" style="right:198px;bottom:calc(150px + env(safe-area-inset-bottom))"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c0-2.8 2.5-4.8 5.5-4.8s5.5 2 5.5 4.8"/><circle cx="16.5" cy="9.5" r="2.3"/><path d="M15.5 14.3c2.4.2 4.5 1.8 4.5 4.2"/></svg></button>
+</div>
+
+<!-- Menú unificado: Misiones, Tripulación y Barco -->
+<div id="shipMenu" hidden role="dialog" aria-modal="true" aria-label="Diario del barco">
+  <div id="shipCard">
+    <div class="menuHead"><h2>Diario del Barco</h2><button id="menuClose" aria-label="Cerrar menú">✕</button></div>
+    <div class="menuTabs">
+      <button class="menuTab active" data-tab="misiones">Misiones</button>
+      <button class="menuTab" data-tab="tripulacion">Tripulación</button>
+      <button class="menuTab" data-tab="barco">Barco</button>
+    </div>
+    <div class="menuPane" data-pane="misiones">
+      <div class="menuBox"><strong>Encargo activo</strong><small id="menuQuestStatus">Carta del corsario</small></div>
+      <button class="menuAction" data-fire="KeyM">Aceptar / Revisar encargo (M)</button>
+      <div class="menuBox"><small>Los encargos te dan botín al recoger cofres, capturar barcos, hallar reliquias o explorar cofres hundidos.</small></div>
+    </div>
+    <div class="menuPane" data-pane="tripulacion" hidden>
+      <div class="menuBox"><strong>Estado actual</strong><small id="menuCrewStatus">Tripulación 0/4 · Botín 0</small></div>
+      <button class="menuAction" data-fire="KeyH">Contratar marinero · 3 botín (H)</button>
+      <button class="menuAction alt" data-fire="KeyG">Cambiar función: Cañones / Reparaciones / Navegación (G)</button>
+      <div class="menuBox"><small>Debes estar a bordo de tu barco para contratar nuevos marineros.</small></div>
+    </div>
+    <div class="menuPane" data-pane="barco" hidden>
+      <div class="menuBox"><strong>Casco y arsenal</strong><small id="menuShipStatus">Casco 100%</small></div>
+      <button class="menuAction" data-fire="KeyR">Mejorar cañones / Reparar · 5 botín (R)</button>
+      <button class="menuAction alt" data-fire="KeyC">Cambiar diseño: Corsario / Marfil / Dorado / Abyssal (C)</button>
+      <div class="menuBox"><small>Vuelve al timón de tu barco para aplicar mejoras o cambiar las velas, el casco y la bandera.</small></div>
+    </div>
+  </div>
 </div>
 
 <div id="loadError" hidden></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 <script type="module">import('./game.js').catch(e=>{console.error(e);const box=document.getElementById('loadError');box.hidden=false;box.textContent='No se pudo iniciar Mar de Calaveras.\n\n'+String(e?.stack||e);document.getElementById('text').textContent='No se pudo iniciar el juego 3D.'})</script>
+<script>
+(()=>{
+  const menu=document.getElementById('shipMenu');
+  const toggle=document.getElementById('menuToggle');
+  const close=document.getElementById('menuClose');
+  const syncStatus=()=>{
+    const q=document.getElementById('questText')?.textContent||'Carta del corsario';
+    const s=document.getElementById('score')?.textContent||'';
+    const l=document.getElementById('life')?.textContent||'Casco 100%';
+    document.getElementById('menuQuestStatus').textContent=q.replace(/^[MQ]\s*·\s*/,'');
+    document.getElementById('menuCrewStatus').textContent=s||'Tripulación 0/4';
+    document.getElementById('menuShipStatus').textContent=l;
+  };
+  const setOpen=(open)=>{menu.hidden=!open;if(open)syncStatus();};
+  toggle.addEventListener('click',()=>setOpen(menu.hidden));
+  close.addEventListener('click',()=>setOpen(false));
+  menu.addEventListener('click',(e)=>{if(e.target===menu)setOpen(false);});
+  document.querySelectorAll('.menuTab').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      const tab=btn.dataset.tab;
+      document.querySelectorAll('.menuTab').forEach(b=>b.classList.toggle('active',b===btn));
+      document.querySelectorAll('.menuPane').forEach(p=>p.hidden=p.dataset.pane!==tab);
+    });
+  });
+  document.querySelectorAll('[data-fire]').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      const code=btn.dataset.fire;
+      window.dispatchEvent(new KeyboardEvent('keydown',{code,bubbles:true}));
+      setTimeout(()=>window.dispatchEvent(new KeyboardEvent('keyup',{code,bubbles:true})),80);
+      setTimeout(syncStatus,120);
+    });
+  });
+})();
+</script>
 </body></html>
