@@ -1,5 +1,5 @@
 // Mar de Calaveras. Motor: engine.js de Enrique Rocha (MIT).
-import { THREE, createWorld, createSound, createParticles, clamp, damp, angle } from './engine.js';
+import { THREE, createWorld, createSound, createParticles, clamp, damp, angle } from './engine.js?v=2';
 import { PBR_TEXTURES } from './pbr-textures.js';
 const $=id=>document.getElementById(id), canvas=$('view');
 const world=createWorld(canvas,{palette:'dusk'}), {scene}=world;
