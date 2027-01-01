@@ -1,0 +1,62 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Mar de Calaveras: Battle Royale</title>
+<style>body{margin:0;overflow:hidden;background:#062532;color:#f6dfab;font:14px system-ui;touch-action:none;user-select:none}canvas{display:block}button,input,select{font:inherit;background:#0d222c;color:#f6dfab;border:1px solid #c9a35a;border-radius:10px;padding:10px}.p{position:fixed;background:#0009;border-radius:10px;padding:8px}#lobby{top:50%;left:50%;transform:translate(-50%,-50%);width:min(300px,85vw);display:grid;gap:8px;max-height:90vh;overflow:auto}#hud{top:8px;left:8px;white-space:pre-line}#map{position:fixed;top:8px;right:8px;background:#0009;border-radius:50%}#msg{top:22%;left:50%;transform:translateX(-50%);text-align:center;font-weight:700}#shop{bottom:150px;left:50%;transform:translateX(-50%);width:230px;display:grid;gap:4px}#ctl button{position:fixed;width:68px;height:68px;border-radius:50%}#l{left:14px;bottom:20px}#r{left:92px;bottom:20px}#f{right:16px;bottom:24px;background:#7a1f16!important}#thr{position:fixed;left:14px;bottom:100px;width:150px}[hidden]{display:none!important}</style>
+<div id="lobby" class="p"><b>☠ Battle Royale</b><input id="nm" placeholder="Tu nombre" maxlength="12"><input id="rm" placeholder="Código de sala" maxlength="8"><select id="tm"><option value="0">Equipo Rojo</option><option value="1">Equipo Azul</option><option value="2">Equipo Verde</option><option value="3">Equipo Dorado</option></select><button id="join">Entrar</button><div id="list">Cada equipo necesita de 2 a 5 jugadores.</div><button id="go" hidden>Empezar partida</button></div>
+<div id="hud" class="p" hidden></div><canvas id="map" width="130" height="130" hidden></canvas><div id="msg" class="p" hidden></div><div id="shop" class="p" hidden></div>
+<div id="ctl" hidden><input id="thr" type="range" min="0" max="1" step=".05" value="0"><button id="l">◀</button><button id="r">▶</button><button id="f">FUEGO</button></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+const $=id=>document.getElementById(id), URL_='wss://mar-de-calaveras-royale.noelcraft111.workers.dev/ws';
+const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,1.5));document.body.prepend(R.domElement);
+const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(65,1,1,2500);S.background=new THREE.Color(0x7fb4c9);S.fog=new THREE.Fog(0x7fb4c9,250,1100);
+const size=()=>{R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix();};addEventListener('resize',size);size();
+S.add(new THREE.HemisphereLight(0xffffff,0x224455,2));const sun=new THREE.DirectionalLight(0xffe2b0,2);sun.position.set(1,2,1);S.add(sun);
+const mat=(c,o=1)=>new THREE.MeshStandardMaterial({color:c,flatShading:true,transparent:o<1,opacity:o});
+const add=(g,m,p=S,x=0,y=0,z=0)=>{const q=new THREE.Mesh(g,m);q.position.set(x,y,z);p.add(q);return q;};
+const sg=new THREE.PlaneGeometry(900,900,90,90).rotateX(-Math.PI/2),sea=add(sg,new THREE.MeshStandardMaterial({color:0x0d6078,roughness:.15,metalness:.3,transparent:true,opacity:.86,flatShading:true}));
+add(new THREE.CircleGeometry(2500,32).rotateX(-Math.PI/2),mat(0x06303f),S,0,-8,0);
+const COL=[0xc0392b,0x2874c8,0x2e9e4f,0xd8a522,0x8e44ad,0x555555];
+const zone=add(new THREE.CylinderGeometry(1,1,1,64,1,true),new THREE.MeshStandardMaterial({color:0x9fe8ff,transparent:true,opacity:.55,side:THREE.DoubleSide}));
+function ship(c){const g=new THREE.Group();add(new THREE.BoxGeometry(8,4,18),mat(0x6b4226),g,0,1.5,0);add(new THREE.ConeGeometry(5.6,8,4).rotateX(Math.PI/2).rotateZ(Math.PI/4),mat(0x6b4226),g,0,1.5,12.5);add(new THREE.CylinderGeometry(.4,.4,20),mat(0x3b2414),g,0,12,0);add(new THREE.BoxGeometry(12,9,.4),mat(c),g,0,14,.6);S.add(g);return g;}
+let ws,me,W,st,yaw=0,turn=0,ships=[],pool=[],haz=[],isl=[];
+const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+$('join').onclick=()=>{const room=($('rm').value||'MAR1').toUpperCase();$('rm').value=room;if(ws){ws.onclose=null;ws.close();}
+ ws=new WebSocket(URL_+'?room='+encodeURIComponent(room)+'&team='+$('tm').value+'&name='+encodeURIComponent($('nm').value||'Pirata'));
+ ws.onerror=ws.onclose=()=>{$('list').textContent='Conexión cerrada (equipo lleno o partida en curso).';};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.t==='hi')me=m;
+  if(m.t==='lobby'){$('list').innerText=m.players.map(p=>['Rojo','Azul','Verde','Dorado'][p.team]+': '+p.name).join('\n')+(m.error?'\n⚠ '+m.error:'');$('go').hidden=m.host!==me.id;}
+  if(m.t==='map'){W=m;for(const i of isl)S.remove(i);isl=W.isles.map(i=>{const g=new THREE.Group();g.position.set(i.x,0,i.z);S.add(g);add(new THREE.CylinderGeometry(i.r*.7,i.r,9,12),mat(0xd9bd7a),g);if(i.market){add(new THREE.BoxGeometry(10,8,10),mat(0x8a4b2a),g,0,8,0);add(new THREE.ConeGeometry(9,6,4),mat(0x7d2a86),g,0,15,0);}else{g.gold=add(new THREE.OctahedronGeometry(4),mat(0xffcc33),g,0,11,0);for(let k=0;k<3;k++)add(new THREE.ConeGeometry(3,10,6),mat(0x2f7d3a),g,Math.cos(k*2)*i.r*.4,9,Math.sin(k*2)*i.r*.4);}return g;});
+   for(const id of ['lobby'])$(id).hidden=true;for(const id of ['hud','map','ctl'])$(id).hidden=false;}
+  if(m.t==='s')st=m;};};
+$('go').onclick=()=>send({t:'start'});
+const NAMES={hull:'Casco (+vida)',sail:'Velas (+velocidad)',cannon:'Cañón (+daño)',musket:'Mosquetes',saber:'Sables (embestida)'},COST={hull:3,sail:3,cannon:4,musket:5,saber:3};
+$('shop').innerHTML='<b>Mercado</b>'+Object.keys(NAMES).map(k=>'<button data-k="'+k+'">'+NAMES[k]+' · '+COST[k]+'💰</button>').join('');
+$('shop').onclick=e=>{if(e.target.dataset.k)send({t:'buy',k:e.target.dataset.k});};
+const hold=(id,v)=>{$(id).onpointerdown=()=>turn=v;$(id).onpointerup=$(id).onpointercancel=$(id).onpointerleave=()=>turn=0;};hold('l',1);hold('r',-1);
+const fire=()=>send({t:'fire',a:st?(st.ships.find(s=>s.team===me.team)?.h||0)+yaw:0});$('f').onpointerdown=fire;
+const keys={};addEventListener('keydown',e=>{keys[e.code]=1;if(e.code==='Space')fire();});addEventListener('keyup',e=>keys[e.code]=0);
+let drag=null;R.domElement.onpointerdown=e=>drag=[e.pointerId,e.clientX];addEventListener('pointermove',e=>{if(drag&&e.pointerId===drag[0]){yaw-=(e.clientX-drag[1])*.007;drag[1]=e.clientX;}});addEventListener('pointerup',e=>{if(drag&&e.pointerId===drag[0])drag=null;});
+setInterval(()=>{if(!st)return;if(keys.KeyW)$('thr').value=+$('thr').value+.05;if(keys.KeyS)$('thr').value-=.05;send({t:'in',turn:turn||(keys.KeyA?1:0)-(keys.KeyD?1:0),thr:+$('thr').value});},100);
+const wave=(x,z,t)=>Math.sin(x*.07+t*1.2)*1.1+Math.sin(z*.11+t*1.6)*.7;
+const fill=(arr,n,make)=>{while(arr.length<n)arr.push(make(arr.length));arr.forEach((q,i)=>q.visible=i<n);};
+const ball=new THREE.SphereGeometry(1.2),dark=mat(0x111111);
+R.setAnimationLoop(ms=>{const t=ms/1000;let own;
+ if(st){for(const s of st.ships){let g=ships[s.team]||(ships[s.team]=ship(COL[s.team]));g.visible=s.hp>0;g.position.lerp(new THREE.Vector3(s.x,wave(s.x,s.z,t),s.z),.2);g.rotation.y+=Math.atan2(Math.sin(s.h-g.rotation.y),Math.cos(s.h-g.rotation.y))*.2;g.rotation.z=Math.sin(t+s.team)*.05;if(s.team===me.team)own=s;}
+  fill(pool,st.balls.length,()=>add(ball,dark));st.balls.forEach((b,i)=>pool[i].position.set(b[0],5,b[1]));
+  fill(haz,st.haz.length,()=>add(new THREE.ConeGeometry(1,1,16,3,true),new THREE.MeshStandardMaterial({color:0xdff,wireframe:true})));
+  st.haz.forEach((h,i)=>{const q=haz[i],tor=h.k==='tornado';q.position.set(h.x,tor?35:1.5,h.z);q.scale.set(h.r,tor?70:3,h.r);q.rotation.set(Math.PI,t*5,0);q.material.color.set(h.warn?0xff5544:0xddffff);});
+  st.gold.forEach((n,i)=>{const g=isl[i]?.gold;if(g){g.visible=n>0;g.rotation.y=t;}});
+  zone.scale.set(st.zone,16+Math.sin(t*3)*3,st.zone);
+  const focus=own&&own.hp>0?own:st.ships.find(s=>s.hp>0);
+  if(focus){const a=focus.h+yaw;C.position.set(focus.x-Math.sin(a)*55,30,focus.z-Math.cos(a)*55);C.lookAt(focus.x,8,focus.z);
+   sea.position.set(Math.round(focus.x/10)*10,0,Math.round(focus.z/10)*10);const p=sg.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,wave(p.getX(i)+sea.position.x,p.getZ(i)+sea.position.z,t));p.needsUpdate=true;}
+  if(own){$('hud').textContent='❤ '+Math.max(0,Math.round(own.hp))+'/'+own.max+'\n💰 '+own.gold+'\n⏱ '+Math.max(0,Math.floor((720-st.time)/60))+':'+String(Math.max(0,Math.floor((720-st.time)%60))).padStart(2,'0')+'\nBarcos: '+st.ships.filter(s=>s.hp>0).length+'\n'+(st.captain===me.id||own.cap===me.id?'Eres el CAPITÁN':'Eres ARTILLERO');
+   const cap=own.cap===me.id;for(const id of ['l','r','thr'])$(id).hidden=!cap;
+   $('shop').hidden=!(own.hp>0&&W.isles.some(i=>i.market&&Math.hypot(i.x-own.x,i.z-own.z)<i.r+30));}
+  const over=st.winner!==null;$('msg').hidden=!(over||own?.hp<=0);$('msg').textContent=over?(st.winner===me.team?'🏆 ¡VICTORIA!':'Gana el barco '+['Rojo','Azul','Verde','Dorado','Morado (bot)','Negro (bot)'][st.winner])+' · Recarga para jugar otra':'Tu barco se hundió. Estás de espectador.';
+  const m=$('map').getContext('2d'),P=v=>65+v/10.4;m.clearRect(0,0,130,130);
+  const dot=(x,z,r,c)=>{m.fillStyle=c;m.beginPath();m.arc(P(-x),P(-z),r,0,7);m.fill();};
+  W.isles.forEach((i,n)=>dot(i.x,i.z,3,i.market?'#c6f':st.gold[n]?'#fc3':'#765'));st.haz.forEach(h=>dot(h.x,h.z,4,'#f55'));st.ships.forEach(s=>s.hp>0&&dot(s.x,s.z,s.team===me.team?4:2.5,'#'+COL[s.team].toString(16).padStart(6,'0')));
+  m.strokeStyle='#9ef';m.beginPath();m.arc(65,65,st.zone/10.4,0,7);m.stroke();}
+ R.render(S,C);});
+</script></html>

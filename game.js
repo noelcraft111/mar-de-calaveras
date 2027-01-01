@@ -750,6 +750,7 @@ function netJoin(l){
  l.ws.onmessage=e=>{const m=JSON.parse(e.data);
   if(m.t==='state'){if(!NET.peer)setNotice('Tu compañero está conectado',3);NET.peer=m;}
   else if(m.t==='fire'&&on){NET.echo=true;localShoot({position:new THREE.Vector3(m.x,3,m.z)},{x:m.tx,z:m.tz},true);NET.echo=false;}
+  else if(m.t==='loot'&&l.host){loot=Math.max(0,loot+m.d);hud();}
   else if(m.t==='bye'){netClear();setNotice('Tu compañero se desconectó',3);}};
  l.ws.onclose=()=>{netClear();NET.link=null;setNotice('Conexión perdida',3);};
  if(!l.host){ for(const f of foes)scene.remove(f.o); foes.length=0; if(l.mode==='pve')p.x=28; }
@@ -780,7 +781,7 @@ function netApply(){
 let nextFoeId=1;
 function netSend(){
  const l=NET.link; if(l.ws.readyState!==1)return;
- const s={t:'state',x:p.x,z:p.z,h:me.h,man:[man.x,man.z],yaw:man.yaw,away:away()?[sw.x,sw.y,sw.z]:null,life};
+ const s={t:'state',x:p.x,z:p.z,h:me.h,man:[man.x,man.z],yaw:man.yaw,away:away()?[sw.x,sw.y,sw.z]:null,life,loot};
  if(l.host)s.foes=foes.filter(f=>!f.sinking&&!f.captured).map(f=>[f.netId??=nextFoeId++,f.o.position.x,f.o.position.z,f.h,f.hp]);
  l.ws.send(JSON.stringify(s));
 }
@@ -868,8 +869,60 @@ function applyGfx(){
  for(const el of [box,$('gfxBtn')])for(const ev of ['pointerdown','touchstart','keydown'])el.addEventListener(ev,e=>e.stopPropagation());
 }
 applyGfx();
+let extraStep=()=>{};
+// --- Extras: sonido, día/noche, tormentas, buceo, artillero y menús ---
+{
+const U=world.uniforms, base=['uSunCol','uZenith','uHorizon'].map(k=>[U[k].value,U[k].value.clone()]), swell0=SWELL.map(w=>w[4]);
+let sea_t=0,creak=0,gunCool=0,lastLoot=null,sails=+localStorage.getItem('sails')||0,bub=0;
+// Tiburones
+const skin=new THREE.MeshStandardMaterial({color:0x55646e,roughness:.6});
+const sharks=[0,1,2,3].map(i=>{const g=new THREE.Group();mesh(new THREE.SphereGeometry(1,10,8),skin,g).scale.set(.6,.6,2.4);mesh(new THREE.ConeGeometry(.45,1.2,4),skin,g,0,.85,0);mesh(new THREE.ConeGeometry(.8,1.4,3),skin,g,0,0,-2.7).rotation.x=-Math.PI/2;g.visible=false;scene.add(g);return {g,a:i*1.6,bite:0};});
+// Tesoros en las cuevas del punto de partida
+const gold=new THREE.MeshStandardMaterial({color:0xffc83d,metalness:.9,roughness:.25,emissive:0x664400});
+const hoards=[[55,40],[-70,25],[20,-85],[-45,-70]].map(([x,z])=>{const m=mesh(new THREE.DodecahedronGeometry(1.3),gold,under,x,bed(x,z)+1.4,z);return m;});
+// Interfaz
+document.head.insertAdjacentHTML('beforeend',`<style>#air{position:fixed;z-index:40;left:50%;transform:translateX(-50%);top:22%;width:190px;border:2px solid #9fe;border-radius:9px;background:#0009;color:#fff;font:700 12px system-ui;text-align:center;overflow:hidden}#air i{position:absolute;left:0;top:0;bottom:0;background:#1aa9c9;z-index:-1}#gunBtn{position:fixed;z-index:35;right:16px;top:38%;width:72px;height:72px;border-radius:50%;background:#7a1f16;color:#fff;border:3px solid #c9a35a;font-weight:700}#air[hidden],#gunBtn[hidden]{display:none}#gfxBtn{position:static;transform:none}#gfxBox{left:auto;right:8px;transform:none;top:56px}.help{display:block;margin:6px 0;line-height:1.35;opacity:.85}</style>`);
+document.body.insertAdjacentHTML('beforeend','<div id="air" hidden><i></i><span></span></div><button id="gunBtn" hidden>CAÑÓN</button>');
+$('menuToggle').before($('gfxBtn'));
+const help=(id,t)=>$(id).insertAdjacentHTML('afterend','<small class="help">'+t+'</small>');
+help('menuQuestStatus','📜 MISIONES: 1) Toca el botón del encargo para aceptarlo. 2) Cumple lo que pide. 3) Vuelve a tocarlo para cobrar.');
+help('menuCrewStatus','👥 AYUDANTES: cada uno cuesta 3 de botín (máximo 4). Debes estar a bordo de tu barco.');
+help('menuShipStatus','🔧 MEJORAS: arsenal y casco cuestan 5 de botín. Velas cuesta 8 y te hace más rápido (máximo 3).');
+const sb=document.createElement('button');$('menuShipStatus').parentElement.appendChild(sb);
+const label=()=>sb.textContent=sails<3?'Mejorar velas ('+sails+'/3) · 8 botín':'Velas al máximo';label();
+sb.onclick=()=>{if(!on||away()||loot<8||sails>=3){setNotice('Necesitas 8 de botín y estar a bordo.',2);return;}loot-=8;sails++;localStorage.setItem('sails',sails);label();hud();sound.note(660);};
+$('gunBtn').addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(gunCool>0||paused)return;gunCool=1.3;shoot(me.o,{x:p.x+Math.sin(man.yaw)*60,z:p.z+Math.cos(man.yaw)*60},true);});
+const prev=shoot;
+shoot=function(from,to,mine){prev(from,to,mine);if(mine){sound.thud(1.8,140);sound.thud(.9,900);}};
+addEventListener('keydown',e=>{if(e.code==='KeyG'&&!$('gunBtn').hidden)$('gunBtn').dispatchEvent(new PointerEvent('pointerdown'));});
+extraStep=dt=>{
+ // Reloj compartido: un día dura 8 min y hay tormenta 1 min de cada 5
+ const now=Date.now()/1000, day=.5+.5*Math.cos(now/480*Math.PI*2), s=now%300, storm=clamp(Math.min(s-240,300-s)/12,0,1);
+ const light=(.18+.82*clamp(day*1.5,0,1))*(1-storm*.55);
+ base.forEach(([v,o])=>v.copy(o).multiplyScalar(light)); scene.environmentIntensity=light;
+ SWELL.forEach((w,i)=>w[4]=swell0[i]*(1+storm*1.4));
+ if(!on||paused)return;
+ gunCool-=dt; const net=NET.link, coop=net?.mode==='coop';
+ $('gunBtn').hidden=!(coop&&!net.host&&!away());
+ if(!away()){p.x+=Math.sin(me.h)*me.v*.14*sails*dt;p.z+=Math.cos(me.h)*me.v*.14*sails*dt;
+  sea_t-=dt; if(sea_t<0){sea_t=1.6-Math.min(1,me.v/18)+R(0,.5);sound.thud(.18+me.v*.015+storm*.5,600);}
+  creak-=dt; if(creak<0){creak=R(3,8)/(1+storm*2);sound.note(R(70,130),{level:.05,last:.5,type:'sawtooth'});}
+  if(storm>.5&&Math.random()<dt*.15)sound.thud(2.5,90);}
+ $('air').hidden=!diving;
+ if(diving){$('air').firstChild.style.width=clamp(o2/40,0,1)*100+'%';$('air').lastChild.textContent='Aire '+Math.max(0,Math.ceil(o2))+' s';
+  bub-=dt;if(bub<0){bub=.35;mist.emit(sw.x+R(-.5,.5),sw.y,sw.z+R(-.5,.5),0,R(1,2.5),0,.25,1);}
+  for(const h of hoards){h.rotation.y+=dt;const d=h.position.distanceTo(sw);if(d<11)o2=Math.min(40,o2+dt*6);if(h.visible&&d<4){h.visible=false;loot+=8;hud();sound.note(990);setNotice('¡Tesoro de cueva! +8 botín',3);}}}
+ for(const k of sharks){k.g.visible=diving&&sw.y<-5;if(!k.g.visible)continue;k.bite-=dt;k.a+=dt*.5;const q=k.g.position;
+  if(q.distanceTo(sw)>60)q.set(sw.x+Math.sin(k.a)*35,sw.y,sw.z+Math.cos(k.a)*35);
+  const near=q.distanceTo(sw)<16&&k.bite<0, tx=near?sw.x:sw.x+Math.sin(k.a)*14, tz=near?sw.z:sw.z+Math.cos(k.a)*14;
+  const d=new THREE.Vector3(tx-q.x,sw.y-q.y,tz-q.z),l=d.length();if(l>.1){q.addScaledVector(d,Math.min(1,(near?7:5)*dt/l));k.g.rotation.y=Math.atan2(d.x,d.z);}
+  if(near&&q.distanceTo(sw)<2){k.bite=5;life=Math.max(5,life-8);hud();sound.thud(1.2,300);setNotice('¡Un tiburón te mordió!',2);}}
+ // Botín compartido en Coop
+ if(coop){if(!net.host){if(lastLoot!==null&&loot!==lastLoot&&net.ws.readyState===1)net.ws.send(JSON.stringify({t:'loot',d:loot-lastLoot}));if(NET.peer?.loot!==undefined)loot=NET.peer.loot;lastLoot=loot;}}else lastLoot=null;
+};
+}
 rnd01=Math.random;
-hud(); world.run({step:dt=>{leverStep(dt);netStep(dt);wakeStep(dt);},frame});
+hud(); world.run({step:dt=>{leverStep(dt);netStep(dt);wakeStep(dt);extraStep(dt);},frame});
 
 // --- Tutorial de 3 pasos y textos según el aparato ---
 var tutoShot;
