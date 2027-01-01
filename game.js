@@ -67,7 +67,7 @@ function ship(sailColor){
  const batches=new Map(); s.updateMatrixWorld(true);
  for(const part of [...s.children])if(part.isMesh){let g=part.geometry.clone();if(g.index)g=g.toNonIndexed();g.applyMatrix4(part.matrix);let list=batches.get(part.material);if(!list)batches.set(part.material,list=[]);list.push(g);s.remove(part);}
  for(const [material,parts] of batches){const attrs=['position','normal'];if(parts.every(g=>g.getAttribute('uv')))attrs.push('uv');const merged=new THREE.BufferGeometry();for(const name of attrs){const size=parts.reduce((n,g)=>n+g.getAttribute(name).count*g.getAttribute(name).itemSize,0),item=parts[0].getAttribute(name).itemSize,array=new Float32Array(size);let at=0;for(const g of parts){const a=g.getAttribute(name);array.set(a.array,at);at+=a.array.length;}merged.setAttribute(name,new THREE.BufferAttribute(array,item));}if(material.aoMap&&merged.attributes.uv)merged.setAttribute('uv2',merged.attributes.uv.clone());merged.computeBoundingSphere();const combined=new THREE.Mesh(merged,material);combined.castShadow=combined.receiveShadow=true;s.add(combined);}
- s.scale.setScalar(1.6); scene.add(s); return s;
+ s.scale.setScalar(2.3); scene.add(s); return s;
 }
 // Tripulación enemiga: personajes low-poly individuales (capitán + 1 o 2 marineros).
 const skinMat=mat([.56,.31,.19]), shirtMat=pbrMat([.12,.22,.34],'cloth',{roughness:.94,normalStrength:.32,aoIntensity:.45}), redCoat=pbrMat([.38,.045,.035],'cloth',{roughness:.94,normalStrength:.34,aoIntensity:.48}),
@@ -191,7 +191,7 @@ function addSectorBatch(geometry,material,matrices,receiveShadow=true,lod='prop'
  scene.add(batch);islandBatches.push(batch);return batch;
 }
 for(let i=0;i<26;i++){
- const a=i*2.4,d=55+i*13,x=Math.sin(a)*d,z=Math.cos(a)*d,r=i%5===0?R(22,27):R(10,18);isles.push({x,z,r,major:i%5===0});
+ const a=i*2.4,d=115+i*36,x=Math.sin(a)*d,z=Math.cos(a)*d,r=i%5===0?R(22,27):R(10,18);isles.push({x,z,r,major:i%5===0});
  const sector=((Math.floor((Math.atan2(x,z)+Math.PI)/(Math.PI*2)*ISLAND_SECTORS)%ISLAND_SECTORS)+ISLAND_SECTORS)%ISLAND_SECTORS;
  const parts=islandParts[sector];
  islandDummy.position.set(x,-.4,z);islandDummy.rotation.set(0,0,0);islandDummy.scale.set(r,r*.22,r);islandDummy.updateMatrix();parts.island.push(islandDummy.matrix.clone());
@@ -234,7 +234,7 @@ const WORLD_SAVE_KEY='mar-de-calaveras-world-v3';
 const openedChests=new Set(),discoveredCaves=new Set();
 try{const data=JSON.parse(localStorage.getItem(WORLD_SAVE_KEY)||'{}');for(const id of data.opened||[])openedChests.add(id);for(const id of data.caves||[])discoveredCaves.add(id);}catch{}
 function saveWorldProgress(){try{localStorage.setItem(WORLD_SAVE_KEY,JSON.stringify({opened:[...openedChests].slice(-1200),caves:[...discoveredCaves].slice(-600)}));}catch{}}
-const worldChunks=new Map(),CHUNK_SIZE=520,CHUNK_RADIUS=2,seaCaves=[];
+const worldChunks=new Map(),CHUNK_SIZE=920,CHUNK_RADIUS=2,seaCaves=[];
 const chunkIslandGeometry=new THREE.SphereGeometry(1,16,10);
 function addChunkInstances(root,geometry,material,matrices,cast=true,receive=true){if(!matrices.length)return null;if(material?.aoMap&&geometry.attributes?.uv&&!geometry.attributes.uv2)geometry.setAttribute('uv2',geometry.attributes.uv.clone());const batch=new THREE.InstancedMesh(geometry,material,matrices.length);matrices.forEach((m,i)=>batch.setMatrixAt(i,m));batch.instanceMatrix.needsUpdate=true;batch.castShadow=cast;batch.receiveShadow=receive;batch.frustumCulled=true;batch.computeBoundingSphere();root.add(batch);return batch;}
 const caveStone=pbrMat([.62,.68,.72],'stone',{roughness:.99,flatShading:true,normalStrength:.65}),caveGlow=mat([.08,.62,.8],{},{emissive:new THREE.Color(.02,.42,.8),emissiveIntensity:2.8});
@@ -407,7 +407,7 @@ function leave(){ const w=new THREE.Vector3(man.x,3,man.z); me.o.updateMatrixWor
 const local=(o,v)=>{ o.updateMatrixWorld(); return o.worldToLocal(v.clone()); };
 const inside=l=>Math.abs(l.x)<2.1&&l.z>-4.2&&l.z<4.9;
 function solidShips(){ for(const o of [me.o,...foes.map(f=>f.o)]){ const l=local(o,sw); if(inside(l)&&l.y<2.6){ l.x=l.x<0?-2.15:2.15; o.localToWorld(l); sw.x=l.x; sw.z=l.z; } } }
-function bump(){const ships=[me,...foes];for(let i=0;i<ships.length;i++)for(let j=i+1;j<ships.length;j++){if(ships[i].sinking||ships[j].sinking)continue;const a=ships[i].o.position,b=ships[j].o.position,dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz)||.001,min=9.2;if(d<min){const push=(min-d)*.56,nx=dx/d,nz=dz/d;a.x-=nx*push;a.z-=nz*push;b.x+=nx*push;b.z+=nz*push;if(i===0){me.v*=.78;if(time>(ships[j].playerBumpAt||0)){ships[j].playerBumpAt=time+1.2;life=Math.max(0,life-3);rig_();}}if(j>0&&time>(ships[j].enemyBumpAt||0)){ships[j].hp-=.08;ships[j].enemyBumpAt=time+.9;if(ships[j].hp<=0)beginEnemySink(ships[j]);}}}}
+function bump(){const ships=[me,...foes];for(let i=0;i<ships.length;i++)for(let j=i+1;j<ships.length;j++){if(ships[i].sinking||ships[j].sinking)continue;const a=ships[i].o.position,b=ships[j].o.position,dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz)||.001,min=13.5;if(d<min){const push=(min-d)*.56,nx=dx/d,nz=dz/d;a.x-=nx*push;a.z-=nz*push;b.x+=nx*push;b.z+=nz*push;if(i===0){me.v*=.78;if(time>(ships[j].playerBumpAt||0)){ships[j].playerBumpAt=time+1.2;life=Math.max(0,life-3);rig_();}}if(j>0&&time>(ships[j].enemyBumpAt||0)){ships[j].hp-=.08;ships[j].enemyBumpAt=time+.9;if(ships[j].hp<=0)beginEnemySink(ships[j]);}}}}
 let knock=0; const rig_=()=>{ if(time>knock){ knock=time+1; sound.thud(1); } };
 function board(l){ diving=land=false; fly=null; man.x=clamp(l.x,-1.3,1.3); if(Math.abs(man.x)<.5)man.x=.6; man.z=clamp(l.z,-3.2,2.5); man.yaw-=me.h; water(false); sound.thud(.3); }
 function spring(vy){ fly={x:0,y:vy,z:0}; }
