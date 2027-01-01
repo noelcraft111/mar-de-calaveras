@@ -1,5 +1,5 @@
 // Mar de Calaveras. Motor: engine.js de Enrique Rocha (MIT).
-import { THREE, createWorld, createSound, createParticles, clamp, damp, angle } from './engine.js?v=2';
+import { THREE, createWorld, createSound, createParticles, clamp, damp, angle } from './engine.js';
 import { PBR_TEXTURES } from './pbr-textures.js';
 const $=id=>document.getElementById(id), canvas=$('view');
 const world=createWorld(canvas,{palette:'dusk'}), {scene}=world;
@@ -885,8 +885,8 @@ function guide(el,rel,d,name){
 }
 // --- Extras: sonido, día/noche, tormentas, buceo, artillero y menús ---
 {
-const swell0=SWELL.map(w=>w[4]);
-const torch=new THREE.PointLight(0xff9a3c,0,55,1.4); scene.add(torch);
+const U=world.uniforms, base=['uSunCol','uZenith','uHorizon','uGlow','uGround'].map(k=>[U[k].value,U[k].value.clone()]), swell0=SWELL.map(w=>w[4]);
+const sun0=world.sun.intensity, torch=new THREE.PointLight(0xff9a3c,0,55,1.4); scene.add(torch);
 
 let sea_t=0,creak=0,gunCool=0,lastLoot=null,sails=+localStorage.getItem('sails')||0,bub=0;
 // Diseño del diario (misiones y mejoras)
@@ -924,12 +924,13 @@ const prev=shoot;
 shoot=function(from,to,mine){prev(from,to,mine);if(mine)sound.from(from.position,()=>{sound.thud(1.8,140);sound.thud(.9,900);});};
 addEventListener('keydown',e=>{if(e.code==='KeyG'&&!$('gunBtn').hidden)$('gunBtn').dispatchEvent(new PointerEvent('pointerdown'));});
 extraStep=dt=>{
- // El día completo dura 8 minutos de juego: amanecer, mediodía, atardecer y noche.
+ // Reloj compartido: un día dura 8 min y hay tormenta 1 min de cada 5
  const ear=away()?sw:p; sound.ear.x=ear.x;sound.ear.z=ear.z;sound.ear.yaw=man.yaw;
- const now=time, dayProgress=(now%480)/480, s=now%300, storm=clamp(Math.min(s-240,300-s)/12,0,1);
- world.setDayCycle(dayProgress,storm);
+ const now=Date.now()/1000, day=clamp(.5+Math.cos(now/240*Math.PI*2),0,1), s=now%300, storm=clamp(Math.min(s-240,300-s)/12,0,1);
+ const light=(.06+.94*day)*(1-storm*.55); world.sun.intensity=sun0*light;
  const lit=hands.includes('torch')&&!diving; torch.intensity=lit?(torchRaise>0?260:130)*(.9+Math.random()*.2):0; torch.distance=torchRaise>0?90:55; torch.position.set(ear.x+Math.sin(man.yaw)*2,(away()?sw.y:7)+1,ear.z+Math.cos(man.yaw)*2);
  document.body.classList.toggle('dv',diving);
+ base.forEach(([v,o])=>v.copy(o).multiplyScalar(light)); scene.environmentIntensity=light;
  SWELL.forEach((w,i)=>w[4]=swell0[i]*(1+storm*1.4));
  if(!on||paused)return;
  gunCool-=dt; const net=NET.link, coop=net?.mode==='coop';
