@@ -395,7 +395,7 @@ mesh(new THREE.SphereGeometry(1,16,10),grey,shark).scale.set(.8,.9,3.2); mesh(ne
 const dome=scene.children.find(o=>o.renderOrder===100), U=world.uniforms, keysU=['uZenith','uHorizon','uGlow','uGround','uSunCol'], saved=keysU.map(k=>U[k].value.clone()), air=U.uHaze.value, airH=U.uHazeH.value, clearColor=world.renderer.getClearColor(new THREE.Color()).clone(), clearAlpha=world.renderer.getClearAlpha();
 let wet=false;
 function water(w){ wet=w; dome.visible=!w; const tint=[[.03,.18,.25],[.015,.11,.16],[0,0,0],[.004,.03,.05],[.35,1.1,1.3]]; keysU.forEach((k,i)=>w?U[k].value.set(...tint[i]):U[k].value.copy(saved[i])); U.uHaze.value=w?.022:air; U.uHazeH.value=w?1e6:airH; world.renderer.setClearColor(w?new THREE.Color(.015,.11,.16):clearColor,clearAlpha); }
-let diving=false, o2=40, loot=0, guns=1, relicsFound=0, deepCachesFound=0; const sw=new THREE.Vector3();
+let diving=false, o2=40, loot=0, guns=1, relicsFound=0, deepCachesFound=0, sails=0; const sw=new THREE.Vector3();
 const missions=[
  {name:'Carta del corsario',desc:'Recupera 3 cofres en las islas.',goal:3,reward:8,kind:'chest'},
  {name:'Caza de abordaje',desc:'Captura un barco enemigo.',goal:1,reward:12,kind:'capture'},
@@ -403,9 +403,25 @@ const missions=[
  {name:'El secreto del abismo',desc:'Encuentra 2 tesoros submarinos.',goal:2,reward:10,kind:'deep'}
 ];
 let missionIndex=0,missionActive=false,missionDone=[false,false,false,false];
+const PROFILE_KEY='mar-de-calaveras-profile-v1';
+let profileSaveClock=0;
+try{
+ const saved=JSON.parse(localStorage.getItem(PROFILE_KEY)||'{}');
+ loot=clamp(Math.floor(Number(saved.loot)||0),0,999999);
+ guns=clamp(Math.floor(Number(saved.guns)||1),1,3);
+ sails=clamp(Math.floor(Number(saved.sails??localStorage.getItem('sails'))||0),0,3);
+ missionIndex=clamp(Math.floor(Number(saved.missionIndex)||0),0,missions.length-1);
+ missionActive=!!saved.missionActive;
+ if(Array.isArray(saved.missionDone))for(let i=0;i<missionDone.length;i++)missionDone[i]=!!saved.missionDone[i];
+}catch{try{sails=clamp(Math.floor(Number(localStorage.getItem('sails'))||0),0,3);}catch{}}
+function saveProfile(){
+ try{localStorage.setItem(PROFILE_KEY,JSON.stringify({loot,guns,sails,missionIndex,missionActive,missionDone}));localStorage.setItem('sails',String(sails));}catch{}
+}
+addEventListener('pagehide',saveProfile);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveProfile();});
 function missionProgress(m){return m.kind==='chest'?got:m.kind==='capture'?foes.filter(f=>f.captured).length:m.kind==='relic'?relicsFound:deepCachesFound;}
-function missionAction(){if(!on)return;const m=missions[missionIndex];if(!missionActive){missionActive=true;setNotice('Encargo aceptado: '+m.name,2.5);return;}const n=missionProgress(m);if(n>=m.goal&&!missionDone[missionIndex]){missionDone[missionIndex]=true;loot+=m.reward;missionActive=false;setNotice('¡Encargo completado! +'+m.reward+' de botín',3);missionIndex=(missionIndex+1)%missions.length;hud();}else setNotice(`${m.name}: ${n}/${m.goal}. ${m.desc}`,2.5);}
-function hireCrew(){if(!on||away()||loot<3){setNotice('Necesitas estar a bordo y tener 3 de botín para contratar.',2);return;}if(me.crew.length>=4){setNotice('Tripulación completa: 4 marineros.',2);return;}loot-=3;const c=pirateModel('crew',[.12,.2,.16]),i=me.crew.length;c.position.set((i%2?1:-1)*(.7+Math.floor(i/2)*.2),1.78,-.2+Math.floor(i/2)*1.2);c.userData.baseY=1.78;c.userData.baseX=c.position.x;c.userData.baseZ=c.position.z;me.o.add(c);me.crew.push(c);setNotice('Marinero contratado · '+me.crew.length+'/4',2.2);hud();}
+function missionAction(){if(!on)return;const m=missions[missionIndex];if(!missionActive){missionActive=true;setNotice('Encargo aceptado: '+m.name,2.5);saveProfile();return;}const n=missionProgress(m);if(n>=m.goal&&!missionDone[missionIndex]){missionDone[missionIndex]=true;loot+=m.reward;missionActive=false;setNotice('¡Encargo completado! +'+m.reward+' de botín',3);missionIndex=(missionIndex+1)%missions.length;saveProfile();hud();}else setNotice(`${m.name}: ${n}/${m.goal}. ${m.desc}`,2.5);}
+function hireCrew(){if(!on||away()||loot<3){setNotice('Necesitas estar a bordo y tener 3 de botín para contratar.',2);return;}if(me.crew.length>=4){setNotice('Tripulación completa: 4 marineros.',2);return;}loot-=3;saveProfile();const c=pirateModel('crew',[.12,.2,.16]),i=me.crew.length;c.position.set((i%2?1:-1)*(.7+Math.floor(i/2)*.2),1.78,-.2+Math.floor(i/2)*1.2);c.userData.baseY=1.78;c.userData.baseX=c.position.x;c.userData.baseZ=c.position.z;me.o.add(c);me.crew.push(c);setNotice('Marinero contratado · '+me.crew.length+'/4',2.2);hud();}
 function assignCrew(){if(!me.crew.length){setNotice('Contrata marineros con H.',2);return;}crewRole=(crewRole+1)%3;const roles=['Cañones','Reparaciones','Navegación'];me.crew.forEach((c,i)=>c.userData.assignment=roles[(crewRole+i)%3]);setNotice('Función asignada: '+roles[crewRole],2.2);}
 function customizeShip(){if(!on||away()){setNotice('Vuelve al timón para personalizar el barco.',2);return;}shipStyle=(shipStyle+1)%4;const schemes=[['#e1c98b','#6c3521','#9d2c24'],['#b7d4d5','#244c58','#d7e0d4'],['#d6b45d','#59412a','#2e302b'],['#526e91','#202c49','#d9d2bd']][shipStyle];me.o.userData.sailMaterial.color.set(schemes[0]);playerHullMat.color.set(schemes[1]);me.o.userData.flagMaterial.color.set(schemes[2]);setNotice('Velas, casco y bandera: '+['Corsario','Marfil y azul','Dorado','Abyssal'][shipStyle],2.2);}
 
@@ -642,7 +658,7 @@ function hud(){
 }
 function collectChests(at,range){let changed=false;for(const c of chests)if(c.visible&&Math.hypot(c.position.x-at.x,c.position.z-at.z)<range){c.visible=false;got++;if(c.userData.saveId){openedChests.add(c.userData.saveId);changed=true;}[523,659,784].forEach((h,i)=>sound.note(h,{delay:i*.09}));}if(changed)saveWorldProgress();hud();}
 function end(title,msg){ on=false; paused=false; $('pause').textContent='Ⅱ Pausa'; $('treasure').hidden=true; $('oxygen').hidden=true; $('head').textContent=title; $('text').textContent=msg; $('go').textContent='Jugar otra vez'; $('panel').hidden=false; $('pad').hidden=true;$('hotbar').hidden=true;syncAttackButton();$('hint').textContent='';$('hint').classList.remove('show');noticeTimer=0; document.exitPointerLock?.(); }
-$('go').onclick=()=>{ if(paused){togglePause(false);return;} sound.start(); for(const f of foes)scene.remove(f.o);for(const b of balls)scene.remove(b.m);for(const d of debris)scene.remove(d.m);debris.length=0;foes.length=balls.length=0;playerSinking=null; chests.forEach(c=>c.visible=!openedChests.has(c.userData.saveId));relicsFound=0;deepCachesFound=0;relics.forEach(r=>{r.found=false;r.group.visible=true;});deepCaches.forEach(c=>{c.found=false;c.group.visible=true;});touchMove.x=touchMove.y=0;if(stickKnob)stickKnob.style.transform='translate(0,0)'; p.set(0,0,0); me.h=Math.PI; me.v=0; life=100; got=sunk=0; spawnIn=20; paused=false; $('pause').textContent='Ⅱ Pausa'; gear=0;diving=false;land=false;fly=null;boardedEnemy=null;boardedLocal.set(0,1.88,0);swordEquipped=false;swordCooldown=0;swordSwing=0;swordDrawAmount=0;$('swordSlot').classList.remove('selected');$('swordSlot').setAttribute('aria-pressed','false');$('swordSlot').querySelector('.itemName').textContent='Espada';hp=100; hop=hopV=0; coins.forEach(q=>q.visible=true); water(false); loot=0; guns=1; missionIndex=0;missionActive=false;missionDone.fill(false);crewRole=0; pearls.forEach(q=>q.visible=true); Object.assign(man,{x:0,z:-3,yaw:0,pitch:-.08,helm:false}); keys.clear();noticeTimer=0;$('hint').classList.remove('show');on=true;$('hotbar').hidden=false;$('panel').hidden=true;$('treasure').hidden=false;$('go').blur();$('pad').hidden=!matchMedia('(pointer:coarse)').matches;if(!missionDone[missionIndex])missionActive=true;syncAttackButton();hud(); };
+$('go').onclick=()=>{ if(paused){togglePause(false);return;} sound.start(); for(const f of foes)scene.remove(f.o);for(const b of balls)scene.remove(b.m);for(const d of debris)scene.remove(d.m);debris.length=0;foes.length=balls.length=0;playerSinking=null; chests.forEach(c=>c.visible=!openedChests.has(c.userData.saveId));relicsFound=0;deepCachesFound=0;relics.forEach(r=>{r.found=false;r.group.visible=true;});deepCaches.forEach(c=>{c.found=false;c.group.visible=true;});touchMove.x=touchMove.y=0;if(stickKnob)stickKnob.style.transform='translate(0,0)'; p.set(0,0,0); me.h=Math.PI; me.v=0; life=100; got=sunk=0; spawnIn=20; paused=false; $('pause').textContent='Ⅱ Pausa'; gear=0;diving=false;land=false;fly=null;boardedEnemy=null;boardedLocal.set(0,1.88,0);swordEquipped=false;swordCooldown=0;swordSwing=0;swordDrawAmount=0;$('swordSlot').classList.remove('selected');$('swordSlot').setAttribute('aria-pressed','false');$('swordSlot').querySelector('.itemName').textContent='Espada';hp=100; hop=hopV=0; coins.forEach(q=>q.visible=true); water(false); crewRole=0; pearls.forEach(q=>q.visible=true); Object.assign(man,{x:0,z:-3,yaw:0,pitch:-.08,helm:false}); keys.clear();noticeTimer=0;$('hint').classList.remove('show');on=true;$('hotbar').hidden=false;$('panel').hidden=true;$('treasure').hidden=false;$('go').blur();$('pad').hidden=!matchMedia('(pointer:coarse)').matches;if(!missionDone[missionIndex])missionActive=true;syncAttackButton();hud(); };
 function collide(q){ for(const s of isles){ const dx=q.x-s.x, dz=q.z-s.z, d=Math.hypot(dx,dz), m=s.r+6; if(d<m){ q.x=s.x+dx/d*m; q.z=s.z+dz/d*m; return true; } } return false; }
 const move=(s,v,dt)=>{ s.o.position.x+=Math.sin(s.h)*v*dt; s.o.position.z+=Math.cos(s.h)*v*dt; };
 
@@ -656,7 +672,7 @@ function moveSea(cx,cz){
   const nx=-sx*fade,nz=-sz*fade,l=Math.hypot(nx,1,nz);p.setY(i,y*fade);n.setXYZ(i,nx/l,1/l,nz/l);}
  p.needsUpdate=n.needsUpdate=true;
 }
-function step(dt){ time+=dt; updateWorldChunks();
+function step(dt){ time+=dt; profileSaveClock+=dt; if(profileSaveClock>=5){profileSaveClock=0;saveProfile();} updateWorldChunks();
  for(const s of [me,...foes]){if(s.sinking)continue;floatShip(s.o,s.h,time,dt);}
  if(!on||paused)return;
  hudClock-=dt;if(hudClock<=0){hudClock=.2;hud();}if(noticeTimer>0){noticeTimer-=dt;if(noticeTimer<=0)$('hint').classList.remove('show');}
@@ -902,7 +918,7 @@ let torchLight=null;
 const swell0=SWELL.map(w=>w[4]);
 const torch=new THREE.PointLight(0xffa347,0,32,2.1); torch.castShadow=false; torchLight=torch; scene.add(torch);
 
-let sea_t=0,creak=0,gunCool=0,lastLoot=null,sails=+localStorage.getItem('sails')||0,bub=0;
+let sea_t=0,creak=0,gunCool=0,lastLoot=null,bub=0;
 // Diseño del diario (misiones y mejoras)
 document.head.insertAdjacentHTML('beforeend',`<style>body.dv #questText{display:none!important}body.dv #air{top:auto;bottom:130px}
 #shipMenu{background:rgba(3,12,18,.82)!important;backdrop-filter:blur(6px)}
@@ -932,7 +948,7 @@ help('menuCrewStatus','Máximo 4. Debes estar a bordo.');
 help('menuShipStatus','Las velas suben tu velocidad.');
 const sb=document.createElement('button');$('menuShipStatus').parentElement.appendChild(sb);
 const label=()=>sb.textContent=sails<3?'Mejorar velas ('+sails+'/3) · 8 botín':'Velas al máximo';label();
-sb.className='menuAction';sb.onclick=()=>{if(!on||away()||loot<8||sails>=3){setNotice('Necesitas 8 de botín y estar a bordo.',2);return;}loot-=8;sails++;localStorage.setItem('sails',sails);label();hud();sound.note(660);};
+sb.className='menuAction';sb.onclick=()=>{if(!on||away()||loot<8||sails>=3){setNotice('Necesitas 8 de botín y estar a bordo.',2);return;}loot-=8;sails++;saveProfile();label();hud();sound.note(660);};
 $('gunBtn').addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(gunCool>0||paused)return;gunCool=1.3;shoot(me.o,{x:p.x+Math.sin(man.yaw)*60,z:p.z+Math.cos(man.yaw)*60},true);});
 const prev=shoot;
 shoot=function(from,to,mine){prev(from,to,mine);if(mine)sound.from(from.position,()=>{sound.thud(1.8,140);sound.thud(.9,900);});};
