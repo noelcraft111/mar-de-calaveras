@@ -144,7 +144,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
         float h = h21(i);
         vec2 o = vec2(h21(i + 7.), h21(i + 13.)) * .6 + .2;
         float twinkle = .72 + .28 * sin(uTime * (1.5 + h * 4.) + h * 40.);
-        c += step(.983, h) * smoothstep(.17, .0, length((g - i - o) * vec2(cos(asin(d.y)), 1.))) * starsVis * (.4 + 2.8 * h21(i + 3.)) * twinkle * smoothstep(.0, .24, d.y) * (1.0 - uStorm * .85);
+        c += step(.983, h) * (1.0 - smoothstep(0.0, .17, length((g - i - o) * vec2(cos(asin(d.y)), 1.)))) * starsVis * (.4 + 2.8 * h21(i + 3.)) * twinkle * smoothstep(.0, .24, d.y) * (1.0 - uStorm * .85);
       }
 
       // Nubes volumétricas ligeras (6 capas con autosombreado y silver lining).
@@ -175,7 +175,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
         c = c * mix(1.0, trans, cloudFade) + accCol * cloudFade;
       }
 
-      gl_FragColor = vec4(d.y < 0. ? mix(c, uGround, smoothstep(0., -.25, d.y)) : c, 1.);
+      gl_FragColor = vec4(d.y < 0. ? mix(c, uGround, 1.0 - smoothstep(-.25, 0., d.y)) : c, 1.);
     }` }));
   sky.frustumCulled = false; sky.renderOrder = 100; scene.add(sky);
   { // the same sky, blurred, as light from all round
