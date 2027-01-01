@@ -401,7 +401,7 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
 
 <div id="loadError" hidden></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
-<script type="module">import('./game.js?v=4').catch(e=>{console.error(e);const box=document.getElementById('loadError');box.hidden=false;box.textContent='No se pudo iniciar Mar de Calaveras.\n\n'+String(e?.stack||e);document.getElementById('text').textContent='No se pudo iniciar el juego 3D.'})</script>
+<script type="module">import('./game.js?v=5').catch(e=>{console.error(e);const box=document.getElementById('loadError');box.hidden=false;box.textContent='No se pudo iniciar Mar de Calaveras.\n\n'+String(e?.stack||e);document.getElementById('text').textContent='No se pudo iniciar el juego 3D.'})</script>
 <script>
 (()=>{
   const menu=document.getElementById('shipMenu');
