@@ -339,7 +339,7 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
 <div id="questText">Q · Encargo: Carta del corsario</div>
 <div id="targetInfo" hidden><span id="targetName">BARCO RIVAL</span><div id="targetTrack"><i id="targetFill"></i></div></div>
 <div id="oxygen" hidden>OXÍGENO <b id="oxygenSeconds">40</b>s<div id="oxygenTrack"><i id="oxygenFill"></i></div></div>
-<div id="panel"><h1 id="head">Mar de Calaveras</h1><p id="text">El océano esconde riquezas, ruinas y naufragios. Explora las islas, recupera reliquias, bucea por tesoros hundidos, aborda barcos rivales y captura sus cubiertas.<br><br>Móvil: joystick para moverte, arrastra para mirar. PC: WASD + ratón · E: timón/interactuar · J: saltar/abordar · 1: espada · F: atacar · Espacio: cañones · P: pausa.</p><div class="startActions"><button id="go">Jugar Offline</button><button id="btnCreateRoom" class="mpBtn" type="button">Crear Partida</button><button id="btnJoinRoom" class="mpBtn" type="button">Unirse a Partida</button></div><div id="mpBox" hidden><label for="mpRoomInput" id="mpLabel">Código de sala (Co-op / PvE)</label><input id="mpRoomInput" type="text" maxlength="20" placeholder="EJ. ARMADA-1" autocomplete="off"><label for="mpUrlInput">URL del puente Cloudflare (opcional)</label><input id="mpUrlInput" type="url" placeholder="https://mar-de-calaveras-bridge.workers.dev" autocomplete="off" style="text-transform:none;font-weight:500"><div class="startActions"><button id="mpConnect" class="mpBtn" type="button" style="flex:1">Entrar a la sala</button><button id="mpCancel" class="mpBtn" type="button">Cerrar</button></div><div id="mpStatus"></div></div></div>
+<div id="panel"><h1 id="head">Mar de Calaveras</h1><p id="text">El océano esconde riquezas, ruinas y naufragios. Explora las islas, recupera reliquias, bucea por tesoros hundidos, aborda barcos rivales y captura sus cubiertas.<br><br>Móvil: joystick para moverte, arrastra para mirar. PC: WASD + ratón · E: timón/interactuar · J: saltar/abordar · 1: espada · F: atacar · Espacio: cañones · P: pausa.</p><div class="startActions"><button id="go">Jugar Offline</button><button id="btnCreateRoom" class="mpBtn" type="button">Crear Partida</button><button id="btnJoinRoom" class="mpBtn" type="button">Unirse a Partida</button></div><div id="mpBox" hidden><label for="mpRoomInput" id="mpLabel">Código de sala (Co-op / PvE)</label><input id="mpRoomInput" type="text" maxlength="20" placeholder="EJ. ARMADA-1" autocomplete="off"><label for="mpUrlInput" hidden>URL del puente Cloudflare</label><input id="mpUrlInput" type="url" hidden value="https://mar-de-calaveras-bridge.noelcraft111.workers.dev" placeholder="https://mar-de-calaveras-bridge.noelcraft111.workers.dev" autocomplete="off" style="text-transform:none;font-weight:500"><div class="startActions"><button id="mpConnect" class="mpBtn" type="button" style="flex:1">Entrar a la sala</button><button id="mpCancel" class="mpBtn" type="button">Cerrar</button></div><div id="mpStatus"></div></div></div>
 <div id="topbuttons">
   <button id="menuToggle" aria-label="Abrir diario de barco: misiones, tripulación y mejoras">☰ Menú</button>
   <button id="mute" aria-label="Silenciar o activar sonido">♫</button>
@@ -451,13 +451,13 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
     mpBox.hidden=false;
     mpLabel.textContent='Escribe el código de sala de tu amigo';
     mpRoom.focus();
-    mpStatus.textContent='Introduce el código y la URL del puente Cloudflare.';
+    mpStatus.textContent='Introduce el código de la sala.';
   });
   document.getElementById('mpCancel').addEventListener('click',()=>{mpBox.hidden=true;mpStatus.textContent='';});
   document.getElementById('mpConnect').addEventListener('click',async()=>{
     const roomId=(mpRoom.value||genCode()).trim().toUpperCase();
     mpRoom.value=roomId;
-    const base=(mpUrl.value||'').trim().replace(/\/+$/,'');
+    const base=(mpUrl.value||'https://mar-de-calaveras-bridge.noelcraft111.workers.dev').trim().replace(/\/+$/,'');
     if(!base){
       mpStatus.textContent='Falta la URL del puente Cloudflare. Despliega cloudflare/worker.js o pulsa "Jugar Offline".';
       return;
