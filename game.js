@@ -745,5 +745,53 @@ function netStep(dt){
  step(dt);
  if(NET.link&&on&&(NET.tick+=dt)>=.1){NET.tick=0;netSend();}
 }
+// --- Estela, olas y salpicaduras ---
+const foam=createParticles(world,{color:[.9,.97,1],gravity:3.5,drag:1.4,opacity:.8,max:2600});
+const waveGeo=new THREE.CircleGeometry(1,10).rotateX(-Math.PI/2), wakes=[], lastPos=new WeakMap();
+for(let i=0;i<220;i++){const m=new THREE.Mesh(waveGeo,new THREE.MeshBasicMaterial({color:0xcfeef5,transparent:true,opacity:0,depthWrite:false}));m.visible=false;m.renderOrder=150;scene.add(m);wakes.push({m,age:9,life:1,vx:0,vz:0,a:0});}
+let wakeAt=0;
+function addWake(x,z,h,vx,vz,a){const w=wakes[wakeAt=(wakeAt+1)%wakes.length];w.age=0;w.life=R(1.6,2.6);w.vx=vx;w.vz=vz;w.a=a;w.m.position.set(x,0,z);w.m.rotation.y=h;w.m.visible=true;}
+function shipWake(o,h,dt){
+ let s=lastPos.get(o); if(!s){lastPos.set(o,s={x:o.position.x,z:o.position.z,v:0,t:0});return;}
+ const d=Math.hypot(o.position.x-s.x,o.position.z-s.z); s.x=o.position.x;s.z=o.position.z;
+ s.v+=((d<5?d/Math.max(dt,.001):0)-s.v)*Math.min(1,dt*4);
+ const k=clamp(s.v/14,0,1); if(k<.08)return;
+ const fx=Math.sin(h),fz=Math.cos(h),rx=fz,rz=-fx, at=(f,r)=>[s.x+fx*f+rx*r,s.z+fz*f+rz*r];
+ for(const side of [-1,1]){
+  for(let i=0;i<Math.ceil(5*k);i++){const [x,z]=at(R(8,11),side*R(.8,2.6)),out=side*R(2,6)*k;foam.emit(x,wave(x,z,time)+.4,z,rx*out+fx*s.v*.35,R(1.5,6)*k,rz*out+fz*s.v*.35,R(.35,1.1),R(.5,1.1));}
+ }
+ s.t+=dt; if(s.t<.09)return; s.t=0;
+ for(const side of [-1,1]){const [x,z]=at(6,side*4.6);addWake(x,z,h,rx*side*3.2*k,rz*side*3.2*k,.5*k);}
+ const [x,z]=at(-11,R(-1.5,1.5));addWake(x,z,h,0,0,.38*k);
+ for(let i=0;i<4;i++)foam.emit(x+R(-2,2),wave(x,z,time)+.2,z+R(-2,2),R(-1,1),R(.5,2.5)*k,R(-1,1),R(.4,1),R(.6,1.3));
+}
+function wakeStep(dt){
+ if(!on||paused)return;
+ shipWake(me.o,me.h,dt); if(NET.other)shipWake(NET.other,NET.other.rotation.y,dt); for(const f of foes)if(!f.sinking)shipWake(f.o,f.h,dt);
+ for(const w of wakes){if(!w.m.visible)continue;w.age+=dt;const t=w.age/w.life;if(t>=1){w.m.visible=false;continue;}
+  const q=w.m.position;q.x+=w.vx*dt;q.z+=w.vz*dt;q.y=wave(q.x,q.z,time)+.22;w.m.scale.set(.7+t*1.8,1,1.6+t*2.6);w.m.material.opacity=w.a*(1-t);}
+ foam.update();
+}
+// --- Palancas para teléfono: velocidad (izquierda) y timón (derecha) ---
+const touch=matchMedia('(pointer:coarse)').matches;
+document.head.insertAdjacentHTML('beforeend',`<style>.lever{position:fixed;z-index:30;touch-action:none;user-select:none;-webkit-user-select:none;background:rgba(12,30,38,.6);border:2px solid #c9a35a;border-radius:40px;color:#f6dfab;font:700 11px system-ui;text-align:center}.lever[hidden]{display:none}.lever i{position:absolute;width:56px;height:56px;border-radius:50%;background:#c9a35a;transform:translate(-50%,-50%);pointer-events:none}.lever b{position:absolute;left:0;right:0;top:-18px;text-shadow:0 1px 3px #000}#levSpeed{left:calc(22px + env(safe-area-inset-left));bottom:calc(22px + env(safe-area-inset-bottom));width:68px;height:180px}#levTurn{right:calc(16px + env(safe-area-inset-right));bottom:calc(210px + env(safe-area-inset-bottom));width:180px;height:68px}</style>`);
+function lever(id,label,vertical,spring,change){
+ const el=document.createElement('div');el.id=id;el.className='lever';el.hidden=true;el.innerHTML='<b>'+label+'</b><i></i>';document.body.appendChild(el);
+ const knob=el.querySelector('i');let pointer=null;
+ const set=v=>{change(v);if(vertical){knob.style.left='50%';knob.style.top=(148-v*116)+'px';}else{knob.style.top='50%';knob.style.left=(90+v*58)+'px';}};
+ const move=e=>{if(e.pointerId!==pointer)return;const r=el.getBoundingClientRect();set(vertical?clamp((r.bottom-32-e.clientY)/116,0,1):clamp((e.clientX-r.left-90)/58,-1,1));};
+ el.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();pointer=e.pointerId;el.setPointerCapture(pointer);move(e);});
+ el.addEventListener('pointermove',move);
+ const up=e=>{if(e.pointerId!==pointer)return;pointer=null;if(spring)set(0);};
+ el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+ set(0);return {el,set,release(){pointer=null;}};
+}
+let throttle=0, rudder=0, atHelm=false;
+const levSpeed=lever('levSpeed','VELOCIDAD',true,false,v=>throttle=v), levTurn=lever('levTurn','TIMÓN',false,true,v=>rudder=v);
+function leverStep(dt){
+ const show=touch&&on&&!paused&&man.helm;
+ if(show!==atHelm){atHelm=show;levSpeed.release();levTurn.release();levSpeed.set(clamp(gear/18,0,1));levTurn.set(0);levSpeed.el.hidden=levTurn.el.hidden=!show;stick.style.visibility=show?'hidden':'';if(show){touchMove.x=touchMove.y=0;}}
+ if(show){gear=throttle*18;me.h-=rudder*.7*dt;wheel.rotation.z+=rudder*2*dt;}
+}
 rnd01=Math.random;
-hud(); world.run({step:netStep,frame});
+hud(); world.run({step:dt=>{leverStep(dt);netStep(dt);wakeStep(dt);},frame});
