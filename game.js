@@ -551,7 +551,7 @@ function scatterDebris(shipObject){
 }
 function beginEnemySink(f){
  if(f.sinking)return;const q=f.o.position;f.sinking={elapsed:0,duration:4.8,baseY:q.y,side:f.side||1};f.state='hundiendose';f.cd=999;
- cannonBlast(q.x,1.4,q.z,'hull',1.18);puff(q.x,2,q.z,75);scatterDebris(f.o);sound.thud(1.1);
+ cannonBlast(q.x,1.4,q.z,'hull',1.18);puff(q.x,2,q.z,75);scatterDebris(f.o);sound.from(q,()=>sound.thud(1.1));
  for(let i=0;i<38;i++)spray.emit(q.x+R(-3,3),.2,q.z+R(-4,4),R(-2,2),R(2,7),R(-2,2),R(.55,1.25),R(.6,1.4));
  if(boardedEnemy===f){boardedEnemy=null;fly={x:f.side*2.4,y:7.5,z:0};sw.y=Math.max(sw.y,2.8);}
 }
@@ -584,7 +584,7 @@ function togglePause(force){if(!on)return;paused=force===undefined?!paused:!!for
 const balls=[], foes=[]; const ballG=new THREE.SphereGeometry(.35,10,8);
 function puff(x,y,z,n=14){ for(let i=0;i<n;i++) smoke.emit(x,y,z,R(-3,3),R(0,3),R(-3,3),R(.8,2.2),R(.6,1.6)); }
 function shoot(from,to,mine){ const a=from.position.clone(), l=Math.hypot(to.x-a.x,to.z-a.z)||1; a.x+=(to.x-a.x)/l*6; a.z+=(to.z-a.z)/l*6; const d=Math.hypot(to.x-a.x,to.z-a.z), t=Math.max(.5,d/38), m=mesh(ballG,iron,scene,a.x,3,a.z);
- balls.push({m,mine,vx:(to.x-a.x)/t,vz:(to.z-a.z)/t,vy:9.8*t/2-1.2/t,life:t+.3}); cannonBlast(a.x,2.5,a.z,'muzzle',.36);puff(a.x,2.5,a.z,5); sound.thud(mine?.7:.4); }
+ balls.push({m,mine,vx:(to.x-a.x)/t,vz:(to.z-a.z)/t,vy:9.8*t/2-1.2/t,life:t+.3}); cannonBlast(a.x,2.5,a.z,'muzzle',.36);puff(a.x,2.5,a.z,5); sound.from(a,()=>sound.thud(mine?.7:.4)); }
 function spawn(){
  const a=R(0,6.28),o=ship([.28,.02,.02]),f={o,h:0,hp:4,cd:2.5,state:'approach',crew:[],captainAlive:true,stun:0,bumpAt:0,side:Math.random()<.5?-1:1};
  o.position.set(p.x+Math.sin(a)*90,0,p.z+Math.cos(a)*90);foes.push(f);addEnemyCrew(f);
@@ -628,9 +628,9 @@ function hud(){
  const origin=away()?sw:p; let best=null,dist=Infinity;
  for(const c of chests)if(c.visible){const d=Math.hypot(c.position.x-origin.x,c.position.z-origin.z);if(d<dist){dist=d;best=c;}}
  const tag=$('treasure');tag.hidden=!on||!best;
- if(land){let rbest=null,rd=Infinity;for(const r of relics)if(!r.found){const d=Math.hypot(r.position.x-origin.x,r.position.z-origin.z);if(d<rd){rd=d;rbest=r;}}if(rbest){tag.hidden=false;const b=Math.atan2(rbest.position.x-origin.x,rbest.position.z-origin.z),rel=angle(b-(me.h+man.yaw));tag.textContent=`${rel<-.45?'◀':rel>.45?'▶':'▲'} RELIQUIA · ${Math.round(rd)} m`;}else tag.hidden=true;}
- else if(diving){let cbest=null,cd=Infinity;for(const c of deepCaches)if(!c.found){const d=c.position.distanceTo(origin);if(d<cd){cd=d;cbest=c;}}if(cbest){tag.hidden=false;const b=Math.atan2(cbest.position.x-origin.x,cbest.position.z-origin.z),rel=angle(b-man.yaw);tag.textContent=`${rel<-.45?'◀':rel>.45?'▶':'▲'} NAUFRAGIO · ${Math.round(cd)} m`;}else tag.hidden=true;}
- else if(best){const bearing=Math.atan2(best.position.x-origin.x,best.position.z-origin.z), facing=me.h+man.yaw, rel=angle(bearing-facing);const arrow=rel<-.45?'◀':rel>.45?'▶':'▲';tag.textContent=`${arrow} TESORO · ${Math.round(dist)} m`;}
+ if(land){let rbest=null,rd=Infinity;for(const r of relics)if(!r.found){const d=Math.hypot(r.position.x-origin.x,r.position.z-origin.z);if(d<rd){rd=d;rbest=r;}}if(rbest){tag.hidden=false;const b=Math.atan2(rbest.position.x-origin.x,rbest.position.z-origin.z),rel=angle(b-(me.h+man.yaw));guide(tag,rel,rd,'RELIQUIA');}else tag.hidden=true;}
+ else if(diving){let cbest=null,cd=Infinity;for(const c of deepCaches)if(!c.found){const d=c.position.distanceTo(origin);if(d<cd){cd=d;cbest=c;}}if(cbest){tag.hidden=false;const b=Math.atan2(cbest.position.x-origin.x,cbest.position.z-origin.z),rel=angle(b-man.yaw);guide(tag,rel,cd,'NAUFRAGIO');}else tag.hidden=true;}
+ else if(best){const bearing=Math.atan2(best.position.x-origin.x,best.position.z-origin.z), facing=me.h+man.yaw, rel=angle(bearing-facing);guide(tag,rel,dist,'TESORO');}
  const targetOrigin=away()?sw:p, targetFacing=away()?man.yaw:me.h+man.yaw;let aimed=null,aimDist=105;
  for(const f of foes){if(f.sinking||f.captured)continue;const q=f.o.position,d=Math.hypot(q.x-targetOrigin.x,q.z-targetOrigin.z),bearing=Math.atan2(q.x-targetOrigin.x,q.z-targetOrigin.z);if(d<aimDist&&Math.abs(angle(bearing-targetFacing))<.48){aimed=f;aimDist=d;}}
  const targetInfo=$('targetInfo');targetInfo.hidden=!on||!aimed; if(aimed){$('targetName').textContent=`RIVAL ${Math.round(aimDist)} m`;$('targetFill').style.width=`${clamp(aimed.hp/4,0,1)*100}%`;}
@@ -870,10 +870,36 @@ function applyGfx(){
 }
 applyGfx();
 let extraStep=()=>{};
+// Brújula de tesoros: la flecha gira hacia el objetivo y brilla al acercarte
+document.head.insertAdjacentHTML('beforeend',`<style>#treasure{display:flex;align-items:center;gap:10px;white-space:nowrap}#treasure[hidden]{display:none!important}
+#treasure i{width:34px;height:34px;flex:none;background:#ffd45a;clip-path:polygon(50% 0,92% 92%,50% 70%,8% 92%);transition:transform .12s linear}
+#treasure b{display:block;font-size:13px}#treasure small{display:block;font-size:11px;opacity:.85}
+#treasure.near i{background:#6dffa0;animation:tp .7s infinite alternate}@keyframes tp{to{filter:brightness(1.7) drop-shadow(0 0 6px #6dffa0)}}</style>`);
+function guide(el,rel,d,name){
+ if(!el.firstElementChild||el.firstElementChild.tagName!=='I')el.innerHTML='<i></i><span><b></b><small></small></span>';
+ const side=Math.abs(rel)<.25?'Sigue recto':Math.abs(rel)>2.6?'Está detrás de ti':rel>0?'Gira a la izquierda':'Gira a la derecha';
+ el.firstElementChild.style.transform='rotate('+(-rel)+'rad)'; el.classList.toggle('near',d<25);
+ el.querySelector('b').textContent=name+' · '+Math.round(d)+' m'; el.querySelector('small').textContent=d<25?'¡Está muy cerca!':side;
+}
 // --- Extras: sonido, día/noche, tormentas, buceo, artillero y menús ---
 {
-const U=world.uniforms, base=['uSunCol','uZenith','uHorizon'].map(k=>[U[k].value,U[k].value.clone()]), swell0=SWELL.map(w=>w[4]);
+const U=world.uniforms, base=['uSunCol','uZenith','uHorizon','uGlow','uGround'].map(k=>[U[k].value,U[k].value.clone()]), swell0=SWELL.map(w=>w[4]);
+const sun0=world.sun.intensity, torch=new THREE.PointLight(0xff9a3c,0,55,1.4); scene.add(torch); let lit=false;
+const tb=document.createElement('button'); tb.id='torchBtn'; tb.textContent='🔥'; tb.onclick=()=>{lit=!lit;tb.style.background=lit?'#a4551b':'';}; $('menuToggle').before(tb); addEventListener('keydown',e=>{if(e.code==='KeyT')tb.click();});
 let sea_t=0,creak=0,gunCool=0,lastLoot=null,sails=+localStorage.getItem('sails')||0,bub=0;
+// Diseño del diario (misiones y mejoras)
+document.head.insertAdjacentHTML('beforeend',`<style>body.dv #questText{display:none!important}body.dv #air{top:auto;bottom:130px}
+#shipMenu{background:rgba(3,12,18,.82)!important;backdrop-filter:blur(6px)}
+#shipCard{width:min(440px,94vw)!important;max-height:90vh!important;overflow:auto;background:linear-gradient(#17313d,#0b1a22)!important;border:1px solid #d9b26a!important;border-radius:22px!important;padding:16px!important;font-family:system-ui!important;color:#f4ead2!important}
+#shipCard .menuHead{display:flex;justify-content:space-between;align-items:center}#shipCard h2{margin:0;font-size:20px;color:#ffd98a}#menuClose{width:40px;height:40px;border-radius:50%!important}
+#shipCard .menuTabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:14px 0}#shipCard button{font:600 14px system-ui!important;text-transform:none!important;letter-spacing:0!important;color:#f4ead2;background:#ffffff12;border:1px solid #ffffff22;border-radius:14px}
+#shipCard .menuTab{padding:10px 2px}#shipCard .menuTab.active{background:#e5b866!important;color:#1a1207!important}
+#shipCard .menuBox{background:#00000038!important;border:0!important;border-radius:14px!important;padding:12px 14px!important;margin:8px 0}#shipCard strong{display:block;color:#ffd98a;font-size:12px;margin-bottom:4px}#shipCard small{font-size:14px;line-height:1.45;color:#f4ead2}
+#shipCard .menuAction{display:block;width:100%;text-align:left;padding:14px 16px!important;margin:8px 0;background:linear-gradient(90deg,#8b5a24,#6b3f18)!important;border-color:#e5b866!important}#shipCard .menuAction.alt{background:#1e4353!important}
+#shipCard .help{font-size:12px;opacity:.65}</style>`);
+const names={KeyM:'📜  Aceptar o cobrar encargo',KeyH:'🧑‍✈️  Contratar marinero · 3 💰',KeyG:'🔁  Cambiar trabajo de la tripulación',KeyR:'🔧  Cañones y casco · 5 💰',KeyC:'🎨  Cambiar diseño del barco'};
+for(const b of document.querySelectorAll('#shipCard [data-fire]'))if(names[b.dataset.fire])b.textContent=names[b.dataset.fire];
+for(const q of document.querySelectorAll('#shipCard .menuBox'))if(!q.querySelector('strong'))q.remove();
 // Tiburones
 const skin=new THREE.MeshStandardMaterial({color:0x55646e,roughness:.6});
 const sharks=[0,1,2,3].map(i=>{const g=new THREE.Group();mesh(new THREE.SphereGeometry(1,10,8),skin,g).scale.set(.6,.6,2.4);mesh(new THREE.ConeGeometry(.45,1.2,4),skin,g,0,.85,0);mesh(new THREE.ConeGeometry(.8,1.4,3),skin,g,0,0,-2.7).rotation.x=-Math.PI/2;g.visible=false;scene.add(g);return {g,a:i*1.6,bite:0};});
@@ -885,20 +911,23 @@ document.head.insertAdjacentHTML('beforeend',`<style>#air{position:fixed;z-index
 document.body.insertAdjacentHTML('beforeend','<div id="air" hidden><i></i><span></span></div><button id="gunBtn" hidden>CAÑÓN</button>');
 $('menuToggle').before($('gfxBtn'));
 const help=(id,t)=>$(id).insertAdjacentHTML('afterend','<small class="help">'+t+'</small>');
-help('menuQuestStatus','📜 MISIONES: 1) Toca el botón del encargo para aceptarlo. 2) Cumple lo que pide. 3) Vuelve a tocarlo para cobrar.');
-help('menuCrewStatus','👥 AYUDANTES: cada uno cuesta 3 de botín (máximo 4). Debes estar a bordo de tu barco.');
-help('menuShipStatus','🔧 MEJORAS: arsenal y casco cuestan 5 de botín. Velas cuesta 8 y te hace más rápido (máximo 3).');
+help('menuQuestStatus','Acepta, cumple y vuelve a tocar para cobrar.');
+help('menuCrewStatus','Máximo 4. Debes estar a bordo.');
+help('menuShipStatus','Las velas suben tu velocidad.');
 const sb=document.createElement('button');$('menuShipStatus').parentElement.appendChild(sb);
 const label=()=>sb.textContent=sails<3?'Mejorar velas ('+sails+'/3) · 8 botín':'Velas al máximo';label();
-sb.onclick=()=>{if(!on||away()||loot<8||sails>=3){setNotice('Necesitas 8 de botín y estar a bordo.',2);return;}loot-=8;sails++;localStorage.setItem('sails',sails);label();hud();sound.note(660);};
+sb.className='menuAction';sb.onclick=()=>{if(!on||away()||loot<8||sails>=3){setNotice('Necesitas 8 de botín y estar a bordo.',2);return;}loot-=8;sails++;localStorage.setItem('sails',sails);label();hud();sound.note(660);};
 $('gunBtn').addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(gunCool>0||paused)return;gunCool=1.3;shoot(me.o,{x:p.x+Math.sin(man.yaw)*60,z:p.z+Math.cos(man.yaw)*60},true);});
 const prev=shoot;
-shoot=function(from,to,mine){prev(from,to,mine);if(mine){sound.thud(1.8,140);sound.thud(.9,900);}};
+shoot=function(from,to,mine){prev(from,to,mine);if(mine)sound.from(from.position,()=>{sound.thud(1.8,140);sound.thud(.9,900);});};
 addEventListener('keydown',e=>{if(e.code==='KeyG'&&!$('gunBtn').hidden)$('gunBtn').dispatchEvent(new PointerEvent('pointerdown'));});
 extraStep=dt=>{
  // Reloj compartido: un día dura 8 min y hay tormenta 1 min de cada 5
- const now=Date.now()/1000, day=.5+.5*Math.cos(now/480*Math.PI*2), s=now%300, storm=clamp(Math.min(s-240,300-s)/12,0,1);
- const light=(.18+.82*clamp(day*1.5,0,1))*(1-storm*.55);
+ const ear=away()?sw:p; sound.ear.x=ear.x;sound.ear.z=ear.z;sound.ear.yaw=man.yaw;
+ const now=Date.now()/1000, day=clamp(.5+Math.cos(now/240*Math.PI*2),0,1), s=now%300, storm=clamp(Math.min(s-240,300-s)/12,0,1);
+ const light=(.06+.94*day)*(1-storm*.55); world.sun.intensity=sun0*light;
+ torch.intensity=lit?140*(.9+Math.random()*.2):0; torch.position.set(ear.x+Math.sin(man.yaw)*2,(away()?sw.y:6)+2,ear.z+Math.cos(man.yaw)*2);
+ $('torchBtn').textContent=(day>.5?'☀':'🌙')+' 🔥'; document.body.classList.toggle('dv',diving);
  base.forEach(([v,o])=>v.copy(o).multiplyScalar(light)); scene.environmentIntensity=light;
  SWELL.forEach((w,i)=>w[4]=swell0[i]*(1+storm*1.4));
  if(!on||paused)return;

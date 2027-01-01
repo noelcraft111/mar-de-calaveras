@@ -1,6 +1,6 @@
 <!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Mar de Calaveras: Battle Royale</title>
 <style>body{margin:0;overflow:hidden;background:#062532;color:#f6dfab;font:14px system-ui;touch-action:none;user-select:none}canvas{display:block}button,input,select{font:inherit;background:#0d222c;color:#f6dfab;border:1px solid #c9a35a;border-radius:10px;padding:10px}.p{position:fixed;background:#0009;border-radius:10px;padding:8px}#lobby{top:50%;left:50%;transform:translate(-50%,-50%);width:min(300px,85vw);display:grid;gap:8px;max-height:90vh;overflow:auto}#hud{top:8px;left:8px;white-space:pre-line}#map{position:fixed;top:8px;right:8px;background:#0009;border-radius:50%}#msg{top:22%;left:50%;transform:translateX(-50%);text-align:center;font-weight:700}#shop{bottom:150px;left:50%;transform:translateX(-50%);width:230px;display:grid;gap:4px}#ctl button{position:fixed;width:68px;height:68px;border-radius:50%}#l{left:14px;bottom:20px}#r{left:92px;bottom:20px}#f{right:16px;bottom:24px;background:#7a1f16!important}#thr{position:fixed;left:14px;bottom:100px;width:150px}[hidden]{display:none!important}</style>
-<div id="lobby" class="p"><b>☠ Battle Royale</b><input id="nm" placeholder="Tu nombre" maxlength="12"><input id="rm" placeholder="Código de sala" maxlength="8"><select id="tm"><option value="0">Equipo Rojo</option><option value="1">Equipo Azul</option><option value="2">Equipo Verde</option><option value="3">Equipo Dorado</option></select><button id="join">Entrar</button><div id="list">Cada equipo necesita de 2 a 5 jugadores.</div><button id="go" hidden>Empezar partida</button></div>
+<div id="lobby" class="p"><b>☠ Battle Royale</b><input id="nm" placeholder="Tu nombre" maxlength="12"><input id="rm" placeholder="Código de sala" maxlength="8"><select id="tm"><option value="0">Equipo Rojo</option><option value="1">Equipo Azul</option><option value="2">Equipo Verde</option><option value="3">Equipo Dorado</option></select><button id="off">🤖 Jugar offline con bots</button><button id="join">Entrar online</button><div id="list">Cada equipo necesita de 2 a 5 jugadores.</div><button id="go" hidden>Empezar partida</button></div>
 <div id="hud" class="p" hidden></div><canvas id="map" width="130" height="130" hidden></canvas><div id="msg" class="p" hidden></div><div id="shop" class="p" hidden></div>
 <div id="ctl" hidden><input id="thr" type="range" min="0" max="1" step=".05" value="0"><button id="l">◀</button><button id="r">▶</button><button id="f">FUEGO</button></div>
 <script type="module">
@@ -25,9 +25,39 @@ $('join').onclick=()=>{const room=($('rm').value||'MAR1').toUpperCase();$('rm').
  ws.onmessage=e=>{const m=JSON.parse(e.data);
   if(m.t==='hi')me=m;
   if(m.t==='lobby'){$('list').innerText=m.players.map(p=>['Rojo','Azul','Verde','Dorado'][p.team]+': '+p.name).join('\n')+(m.error?'\n⚠ '+m.error:'');$('go').hidden=m.host!==me.id;}
-  if(m.t==='map'){W=m;for(const i of isl)S.remove(i);isl=W.isles.map(i=>{const g=new THREE.Group();g.position.set(i.x,0,i.z);S.add(g);add(new THREE.CylinderGeometry(i.r*.7,i.r,9,12),mat(0xd9bd7a),g);if(i.market){add(new THREE.BoxGeometry(10,8,10),mat(0x8a4b2a),g,0,8,0);add(new THREE.ConeGeometry(9,6,4),mat(0x7d2a86),g,0,15,0);}else{g.gold=add(new THREE.OctahedronGeometry(4),mat(0xffcc33),g,0,11,0);for(let k=0;k<3;k++)add(new THREE.ConeGeometry(3,10,6),mat(0x2f7d3a),g,Math.cos(k*2)*i.r*.4,9,Math.sin(k*2)*i.r*.4);}return g;});
-   for(const id of ['lobby'])$(id).hidden=true;for(const id of ['hud','map','ctl'])$(id).hidden=false;}
+  if(m.t==='map'){showMap(m);}
   if(m.t==='s')st=m;};};
+function showMap(m){W=m;for(const i of isl)S.remove(i);isl=W.isles.map(i=>{const g=new THREE.Group();g.position.set(i.x,0,i.z);S.add(g);add(new THREE.CylinderGeometry(i.r*.7,i.r,9,12),mat(0xd9bd7a),g);if(i.market){add(new THREE.BoxGeometry(10,8,10),mat(0x8a4b2a),g,0,8,0);add(new THREE.ConeGeometry(9,6,4),mat(0x7d2a86),g,0,15,0);}else{g.gold=add(new THREE.OctahedronGeometry(4),mat(0xffcc33),g,0,11,0);for(let k=0;k<3;k++)add(new THREE.ConeGeometry(3,10,6),mat(0x2f7d3a),g,Math.cos(k*2)*i.r*.4,9,Math.sin(k*2)*i.r*.4);}return g;});
+   for(const id of ['lobby'])$(id).hidden=true;for(const id of ['hud','map','ctl'])$(id).hidden=false;}
+
+function offline(){
+ const COST_={hull:3,sail:3,cannon:4,musket:5,saber:3},rnd=(a,b)=>a+Math.random()*(b-a),d=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+ const isles=[];for(let i=0;i<13;i++){const a=i*2.4,r=i<3?130:170+(i-3)*38;isles.push({x:Math.cos(a)*r,z:Math.sin(a)*r,r:i<3?28:rnd(22,36),market:i<3,gold:i<3?0:8,acc:0});}
+ const ships=[0,1,2,3,4,5].map(t=>{const a=t/6*Math.PI*2;return {team:t,x:Math.sin(a)*500,z:Math.cos(a)*500,h:a+Math.PI,v:0,hp:t?150:220,max:t?150:220,gold:0,turn:0,thr:0,cd:3,cap:t?null:1,up:{hull:0,sail:0,cannon:0,musket:0,saber:0}};});
+ let balls=[],haz=[],time=0,next=20,winner=null,cd=0;const me_=ships[0];
+ const shoot=(s,a)=>balls.push({x:s.x,z:s.z,vx:Math.sin(a)*90,vz:Math.cos(a)*90,life:1.4,team:s.team,dmg:7+s.up.cannon*3});
+ const buy=(s,k)=>{if(!COST_[k]||s.gold<COST_[k]||s.up[k]>=3||!isles.some(i=>i.market&&d(i,s)<i.r+30))return;s.gold-=COST_[k];s.up[k]++;if(k==='hull'){s.max+=40;s.hp=Math.min(s.max,s.hp+60);}};
+ me={id:1,team:0};ws={readyState:1,close(){},send(t){const m=JSON.parse(t);if(m.t==='in'){me_.turn=m.turn;me_.thr=m.thr;}if(m.t==='fire'&&cd<=0&&me_.hp>0){cd=1;shoot(me_,m.a);}if(m.t==='buy')buy(me_,m.k);}};
+ showMap({isles});
+ const near=(l,s)=>l.sort((a,b)=>d(a,s)-d(b,s))[0];
+ const timer=setInterval(()=>{const dt=.1;time+=dt;cd-=dt;const zone=650-620*Math.max(0,Math.min(1,(time-60)/630)),alive=ships.filter(s=>s.hp>0);
+  if(time>next){next=time+rnd(15,30);const a=rnd(0,6.3),r=rnd(0,zone*.8),tor=Math.random()<.5;haz.push({k:tor?'tornado':'remolino',x:Math.cos(a)*r,z:Math.sin(a)*r,vx:tor?rnd(-9,9):0,vz:tor?rnd(-9,9):0,r:tor?14:38,age:0});}
+  for(const h of haz){h.age+=dt;h.warn=h.age<4;if(!h.warn){h.x+=h.vx*dt;h.z+=h.vz*dt;}}haz=haz.filter(h=>h.age<24);
+  for(const s of alive){
+   if(s.team){s.cd-=dt;const foe=near(alive.filter(o=>o!==s),s);const g=Math.hypot(s.x,s.z)>zone*.8?{x:0,z:0}:s.gold>=4?near(isles.filter(i=>i.market),s):near(isles.filter(i=>i.gold>0&&Math.hypot(i.x,i.z)<zone),s)||foe;
+    if(g){const a=Math.atan2(g.x-s.x,g.z-s.z)-s.h;s.turn=Math.max(-1,Math.min(1,Math.atan2(Math.sin(a),Math.cos(a))*2));s.thr=d(g,s)<45?.35:.7;}
+    if(foe&&d(foe,s)<90&&s.cd<=0){s.cd=3;shoot(s,Math.atan2(foe.x-s.x,foe.z-s.z)+rnd(-.18,.18));}buy(s,['cannon','hull','sail'][Math.floor(rnd(0,3))]);}
+   s.v+=(s.thr*(22+s.up.sail*4)-s.v)*dt;s.h+=s.turn*.9*dt;s.x+=Math.sin(s.h)*s.v*dt;s.z+=Math.cos(s.h)*s.v*dt;
+   for(const h of haz){const l=d(h,s)||1;if(h.warn||l>h.r+6)continue;s.hp-=(h.k==='tornado'?9:4)*dt;if(h.k==='tornado')s.h+=3*dt;else{s.x+=(h.x-s.x)/l*9*dt;s.z+=(h.z-s.z)/l*9*dt;}}
+   for(const i of isles){const l=d(i,s)||1,min=i.r+8;if(l<min){s.x=i.x+(s.x-i.x)/l*min;s.z=i.z+(s.z-i.z)/l*min;}if(i.gold>0&&l<i.r+18&&(i.acc+=dt)>=1){i.acc=0;i.gold--;s.gold++;}}
+   if(Math.hypot(s.x,s.z)>zone)s.hp-=(4+time/120)*dt;
+   for(const o of alive){if(o===s)continue;const l=d(o,s);if(s.up.musket&&l<45)o.hp-=s.up.musket*1.5*dt;if(l<15)o.hp-=(1+s.up.saber*3)*dt;}}
+  for(const b of balls){b.life-=dt;b.x+=b.vx*dt;b.z+=b.vz*dt;const hit=alive.find(s=>s.team!==b.team&&d(s,b)<10);if(hit){hit.hp-=b.dmg;b.life=0;}}balls=balls.filter(b=>b.life>0);
+  const left=ships.filter(s=>s.hp>0);if(left.length<=1||time>=720)winner=(left.sort((a,b)=>b.hp-a.hp)[0]||alive[0]).team;
+  st={time,zone,winner,ships,balls:balls.map(b=>[b.x,b.z]),haz,gold:isles.map(i=>i.gold)};if(winner!==null)clearInterval(timer);},100);
+}
+$('off').onclick=offline;
+
 $('go').onclick=()=>send({t:'start'});
 const NAMES={hull:'Casco (+vida)',sail:'Velas (+velocidad)',cannon:'Cañón (+daño)',musket:'Mosquetes',saber:'Sables (embestida)'},COST={hull:3,sail:3,cannon:4,musket:5,saber:3};
 $('shop').innerHTML='<b>Mercado</b>'+Object.keys(NAMES).map(k=>'<button data-k="'+k+'">'+NAMES[k]+' · '+COST[k]+'💰</button>').join('');
