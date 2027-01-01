@@ -896,6 +896,7 @@ function guide(el,rel,d,name){
  el.firstElementChild.style.transform='rotate('+(-rel)+'rad)'; el.classList.toggle('near',d<25);
  el.querySelector('b').textContent=name+' · '+Math.round(d)+' m'; el.querySelector('small').textContent=d<25?'¡Está muy cerca!':side;
 }
+let torchLight=null;
 // --- Extras: sonido, día/noche, tormentas, buceo, artillero y menús ---
 {
 const swell0=SWELL.map(w=>w[4]);
@@ -969,7 +970,6 @@ extraStep=dt=>{
 };
 }
 // --- Manos (derecha e izquierda), antorcha e islas con más detalle ---
-let torchLight=null;
 const torchRig=new THREE.Group(); let torchRaise=0, isleWait=0; const decor=new Map();
 {
  const wood=pbrMat([.24,.105,.035],'wood',{roughness:.88,normalStrength:.55}),
