@@ -9,7 +9,8 @@ const CORS_HEADERS = {
 
 const FIRE_COOLDOWN_MS = 800;
 const CANNON_RANGE = 110;
-const MAX_PLAYERS = 8;
+// El cliente actual representa un solo compañero remoto; límite coherente de dos jugadores.
+const MAX_PLAYERS = 2;
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -41,6 +42,8 @@ export class GameRoom {
     this.sharedLoot = 0;
     this.shipsSunk = 0;
     this.players = new Map();
+    this.sockets = new Map();
+    this.socketMode = 'coop';
     this.enemies = [this.spawnEnemy(0), this.spawnEnemy(1)];
   }
 
@@ -89,9 +92,83 @@ export class GameRoom {
     };
   }
 
+  broadcastSocket(message, exceptId = null) {
+    const payload = typeof message === 'string' ? message : JSON.stringify(message);
+    for (const [id, peer] of this.sockets) {
+      if (id === exceptId) continue;
+      try { peer.ws.send(payload); } catch { this.sockets.delete(id); }
+    }
+  }
+
+  socketMessage(id, raw, roomId) {
+    const peer = this.sockets.get(id);
+    if (!peer) return;
+    let message;
+    try { message = JSON.parse(String(raw)); } catch { return; }
+    if (message.t === 'state') {
+      const number = (value, fallback = 0) => Number.isFinite(Number(value)) ? clamp(Number(value), -100000, 100000) : fallback;
+      const state = {
+        t: 'state',
+        x: number(message.x), z: number(message.z), h: number(message.h),
+        man: Array.isArray(message.man) ? [number(message.man[0]), number(message.man[1])] : [0, 0],
+        yaw: number(message.yaw), away: Array.isArray(message.away) ? message.away.slice(0, 3).map(v => number(v)) : null,
+        life: clamp(number(message.life, 100), 0, 100), loot: clamp(number(message.loot), 0, 100000),
+      };
+      if (peer.host && Array.isArray(message.foes)) {
+        state.foes = message.foes.slice(0, 8).map((foe) => Array.isArray(foe) ? [
+          number(foe[0]), number(foe[1]), number(foe[2]), number(foe[3]), clamp(number(foe[4]), 0, 100),
+        ] : null).filter(Boolean);
+      }
+      peer.state = state;
+      this.broadcastSocket(state, id);
+      return;
+    }
+    if (message.t === 'fire') {
+      this.broadcastSocket({
+        t: 'fire', x: clamp(Number(message.x) || 0, -100000, 100000),
+        z: clamp(Number(message.z) || 0, -100000, 100000),
+        tx: clamp(Number(message.tx) || 0, -100000, 100000),
+        tz: clamp(Number(message.tz) || 0, -100000, 100000),
+      }, id);
+      return;
+    }
+    if (message.t === 'loot' && !peer.host) {
+      this.broadcastSocket({ t: 'loot', d: clamp(Number(message.d) || 0, -1000, 1000), roomId }, id);
+    }
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const roomId = url.searchParams.get('room') || 'default';
+
+    if (request.method === 'GET' && url.pathname === '/ws' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+      if (this.sockets.size >= MAX_PLAYERS) return json({ ok: false, error: 'Sala llena' }, 409);
+      const requestedMode = url.searchParams.get('mode') === 'pve' ? 'pve' : 'coop';
+      if (this.sockets.size === 0) this.socketMode = requestedMode;
+      if (requestedMode !== this.socketMode) return json({ ok: false, error: 'El modo de la sala no coincide' }, 409);
+      const pair = new WebSocketPair();
+      const client = pair[0], server = pair[1];
+      server.accept();
+      const id = crypto.randomUUID(), host = this.sockets.size === 0;
+      this.sockets.set(id, { ws: server, host, mode: this.socketMode, state: null });
+      server.send(JSON.stringify({ t: 'welcome', host, mode: this.socketMode, id }));
+      server.addEventListener('message', event => this.socketMessage(id, event.data, roomId));
+      const cleanup = () => {
+        const peer = this.sockets.get(id);
+        if (!peer) return;
+        this.sockets.delete(id);
+        this.broadcastSocket({ t: 'bye', id });
+        if (peer.host) {
+          for (const other of this.sockets.values()) {
+            try { other.ws.send(JSON.stringify({ t: 'bye', reason: 'host-left' })); other.ws.close(1000, 'El anfitrión salió'); } catch {}
+          }
+        }
+        if (this.sockets.size === 0) this.socketMode = 'coop';
+      };
+      server.addEventListener('close', cleanup);
+      server.addEventListener('error', cleanup);
+      return new Response(null, { status: 101, webSocket: client });
+    }
 
     if (request.method === 'POST' && url.pathname === '/api/join') {
       if (this.players.size >= MAX_PLAYERS) {
@@ -173,10 +250,14 @@ export default {
       return json({ ok: true, service: 'mar-de-calaveras-bridge', mode: 'coop-pve' });
     }
 
-    if (url.pathname === '/api/join' || url.pathname === '/api/input') {
-      const clone = request.clone();
-      const body = await clone.json().catch(() => ({}));
-      const roomId = String(body.roomId || 'default').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'default';
+    if (url.pathname === '/ws' || url.pathname === '/api/join' || url.pathname === '/api/input') {
+      let roomId = url.searchParams.get('room') || 'default';
+      if (url.pathname !== '/ws') {
+        const clone = request.clone();
+        const body = await clone.json().catch(() => ({}));
+        roomId = body.roomId || roomId;
+      }
+      roomId = String(roomId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'default';
       const stub = env.GAME_ROOMS.get(env.GAME_ROOMS.idFromName(roomId));
       const fwdUrl = new URL(request.url);
       fwdUrl.searchParams.set('room', roomId);
