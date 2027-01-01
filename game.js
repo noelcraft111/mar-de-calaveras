@@ -618,7 +618,7 @@ const debrisGeometry=new THREE.BoxGeometry(1.5,.14,.28);
 let hudClock=0;
 function hud(){
  $('life').textContent=`Casco ${Math.max(0,Math.ceil(life))}%`;
- $('score').textContent=`Salud ${Math.max(0,Math.ceil(hp))} · Cofres ${got} · Reliquias ${relicsFound} · Cofres hundidos ${deepCachesFound} · Tripulación ${me.crew.length}/4 · Botín ${loot}`; const qm=missions[missionIndex];$('questText').textContent=missionActive?`ENCARGO: ${qm.name} · ${missionProgress(qm)}/${qm.goal}`:`M · Encargo: ${qm.name}`;
+ $('score').textContent=`Salud ${Math.max(0,Math.ceil(hp))} · Cofres ${got} · Reliquias ${relicsFound} · Cofres hundidos ${deepCachesFound} · Tripulación ${me.crew.length}/4 · Botín ${loot}`; const qm=missions[missionIndex];$('questText').textContent=missionActive?(missionProgress(qm)>=qm.goal?'¡Listo! Vuelve a tu barco y cobra el premio: ☰ Menú → Aceptar / Revisar encargo':`META: ${qm.kind==='chest'?'Sigue la flecha ▲ TESORO y abre 3 cofres':qm.desc} · ${missionProgress(qm)}/${qm.goal}`):`M · Encargo: ${qm.name}`;
  $('oxygen').hidden=!diving; $('oxygenSeconds').textContent=Math.ceil(o2); $('oxygenFill').style.width=`${clamp(o2/40,0,1)*100}%`;
  const origin=away()?sw:p; let best=null,dist=Infinity;
  for(const c of chests)if(c.visible){const d=Math.hypot(c.position.x-origin.x,c.position.z-origin.z);if(d<dist){dist=d;best=c;}}
@@ -632,7 +632,7 @@ function hud(){
 }
 function collectChests(at,range){let changed=false;for(const c of chests)if(c.visible&&Math.hypot(c.position.x-at.x,c.position.z-at.z)<range){c.visible=false;got++;if(c.userData.saveId){openedChests.add(c.userData.saveId);changed=true;}[523,659,784].forEach((h,i)=>sound.note(h,{delay:i*.09}));}if(changed)saveWorldProgress();hud();}
 function end(title,msg){ on=false; paused=false; $('pause').textContent='Ⅱ Pausa'; $('treasure').hidden=true; $('oxygen').hidden=true; $('head').textContent=title; $('text').textContent=msg; $('go').textContent='Jugar otra vez'; $('panel').hidden=false; $('pad').hidden=true;$('hotbar').hidden=true;syncAttackButton();$('hint').textContent='';$('hint').classList.remove('show');noticeTimer=0; document.exitPointerLock?.(); }
-$('go').onclick=()=>{ if(paused){togglePause(false);return;} sound.start(); for(const f of foes)scene.remove(f.o);for(const b of balls)scene.remove(b.m);for(const d of debris)scene.remove(d.m);debris.length=0;foes.length=balls.length=0;playerSinking=null; chests.forEach(c=>c.visible=!openedChests.has(c.userData.saveId));relicsFound=0;deepCachesFound=0;relics.forEach(r=>{r.found=false;r.group.visible=true;});deepCaches.forEach(c=>{c.found=false;c.group.visible=true;});touchMove.x=touchMove.y=0;if(stickKnob)stickKnob.style.transform='translate(0,0)'; p.set(0,0,0); me.h=Math.PI; me.v=0; life=100; got=sunk=0; spawnIn=20; paused=false; $('pause').textContent='Ⅱ Pausa'; gear=0;diving=false;land=false;fly=null;boardedEnemy=null;boardedLocal.set(0,1.88,0);swordEquipped=false;swordCooldown=0;swordSwing=0;swordDrawAmount=0;$('swordSlot').classList.remove('selected');$('swordSlot').setAttribute('aria-pressed','false');$('swordSlot').querySelector('.itemName').textContent='Espada';hp=100; hop=hopV=0; coins.forEach(q=>q.visible=true); water(false); loot=0; guns=1; missionIndex=0;missionActive=false;missionDone.fill(false);crewRole=0; pearls.forEach(q=>q.visible=true); Object.assign(man,{x:0,z:-3,yaw:0,pitch:-.08,helm:false}); keys.clear();noticeTimer=0;$('hint').classList.remove('show');on=true;$('hotbar').hidden=false;$('panel').hidden=true;$('treasure').hidden=false;$('go').blur();$('pad').hidden=!matchMedia('(pointer:coarse)').matches;syncAttackButton();hud(); };
+$('go').onclick=()=>{ if(paused){togglePause(false);return;} sound.start(); for(const f of foes)scene.remove(f.o);for(const b of balls)scene.remove(b.m);for(const d of debris)scene.remove(d.m);debris.length=0;foes.length=balls.length=0;playerSinking=null; chests.forEach(c=>c.visible=!openedChests.has(c.userData.saveId));relicsFound=0;deepCachesFound=0;relics.forEach(r=>{r.found=false;r.group.visible=true;});deepCaches.forEach(c=>{c.found=false;c.group.visible=true;});touchMove.x=touchMove.y=0;if(stickKnob)stickKnob.style.transform='translate(0,0)'; p.set(0,0,0); me.h=Math.PI; me.v=0; life=100; got=sunk=0; spawnIn=20; paused=false; $('pause').textContent='Ⅱ Pausa'; gear=0;diving=false;land=false;fly=null;boardedEnemy=null;boardedLocal.set(0,1.88,0);swordEquipped=false;swordCooldown=0;swordSwing=0;swordDrawAmount=0;$('swordSlot').classList.remove('selected');$('swordSlot').setAttribute('aria-pressed','false');$('swordSlot').querySelector('.itemName').textContent='Espada';hp=100; hop=hopV=0; coins.forEach(q=>q.visible=true); water(false); loot=0; guns=1; missionIndex=0;missionActive=false;missionDone.fill(false);crewRole=0; pearls.forEach(q=>q.visible=true); Object.assign(man,{x:0,z:-3,yaw:0,pitch:-.08,helm:false}); keys.clear();noticeTimer=0;$('hint').classList.remove('show');on=true;$('hotbar').hidden=false;$('panel').hidden=true;$('treasure').hidden=false;$('go').blur();$('pad').hidden=!matchMedia('(pointer:coarse)').matches;if(!missionDone[missionIndex])missionActive=true;syncAttackButton();hud(); };
 function collide(q){ for(const s of isles){ const dx=q.x-s.x, dz=q.z-s.z, d=Math.hypot(dx,dz), m=s.r+6; if(d<m){ q.x=s.x+dx/d*m; q.z=s.z+dz/d*m; return true; } } return false; }
 const move=(s,v,dt)=>{ s.o.position.x+=Math.sin(s.h)*v*dt; s.o.position.z+=Math.cos(s.h)*v*dt; };
 
@@ -664,7 +664,7 @@ function step(dt){ time+=dt; updateWorldChunks();
   if(man.helm){me.h-=x*.7*dt;gear=clamp(gear+y*8*dt,0,18);wheel.rotation.z+=x*2*dt;}
   else{const sn=Math.sin(man.yaw),cs=Math.cos(man.yaw),n=Math.max(1,Math.hypot(x,y)),high=hop>.65,sp=(hop?4.5:2.2)*dt/n;if(high){const ox=man.x+(sn*y-cs*x)*sp,oz=man.z+(cs*y+sn*x)*sp;man.x=ox;man.z=oz;if(!inside({x:ox,z:oz})){const up=hop,vy=hopV;leave();sw.y+=up*1.6;fly={x:0,y:vy*1.6,z:0};}}else{let nx=man.x+(sn*y-cs*x)*sp,nz=clamp(man.z+(cs*y+sn*x)*sp,-3.2,3.9),w=nz>1?1.45*(1-(nz-1)/3.7):1.45;nx=clamp(nx,-w,w);if(![[0,1.4],[0,-1.4],[0,-2.05]].some(([px,pz])=>Math.hypot(nx-px,nz-pz)<.38)){man.x=nx;man.z=nz;}if(x||y)man.bob+=dt*9;}}
   const navBoost=me.crew.some(c=>c.userData.assignment==='Navegación')?.8:0;me.v=damp(me.v,Math.min(18,gear+navBoost),.8,dt);move(me,me.v,dt);if(collide(p))me.v=damp(me.v,0,4,dt);
-  cool-=dt;if(k('Space')&&cool<=0){cool=.8;const a=me.h+man.yaw;let best=null,d=90;for(const f of foes){if(f.sinking)continue;const q=f.o.position,l=q.distanceTo(p);if(l<d&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-a))<.35){d=l;best=f;}}const to=best?best.o.position:{x:p.x+Math.sin(a)*45,z:p.z+Math.cos(a)*45};const crewCannons=me.crew.filter(c=>c.userData.assignment==='Cañones').length,shots=Math.min(4,guns+crewCannons);for(let n=0;n<shots;n++){const off=(n-(shots-1)/2)*4;shoot(me.o,{x:to.x+Math.cos(a)*off*.6,z:to.z-Math.sin(a)*off*.6},true);}}
+  cool-=dt;if(k('Space')&&cool<=0){cool=.8;tutoShot=true;const a=me.h+man.yaw;let best=null,d=90;for(const f of foes){if(f.sinking)continue;const q=f.o.position,l=q.distanceTo(p);if(l<d&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-a))<.35){d=l;best=f;}}const to=best?best.o.position:{x:p.x+Math.sin(a)*45,z:p.z+Math.cos(a)*45};const crewCannons=me.crew.filter(c=>c.userData.assignment==='Cañones').length,shots=Math.min(4,guns+crewCannons);for(let n=0;n<shots;n++){const off=(n-(shots-1)/2)*4;shoot(me.o,{x:to.x+Math.cos(a)*off*.6,z:to.z-Math.sin(a)*off*.6},true);}}
   if(noticeTimer<=0){$('hint').textContent=man.helm?'W/S · VELOCIDAD   A/D · TIMÓN   E · SOLTAR':nearHelm()?'E · TOMAR EL TIMÓN':loot>=5&&(guns<3||life<100)?'R · MEJORAR CAÑONES / REPARAR':'J · SALTAR / DESEMBARCAR';$('hint').classList.toggle('show',!!$('hint').textContent);}
  }
  updateProjectiles(dt);
@@ -838,3 +838,30 @@ function leverStep(dt){
 }
 rnd01=Math.random;
 hud(); world.run({step:dt=>{leverStep(dt);netStep(dt);wakeStep(dt);},frame});
+
+// --- Tutorial de 3 pasos y textos según el aparato ---
+var tutoShot;
+{
+ const tc=matchMedia('(pointer:coarse)').matches;
+ const steps=[
+  [tc?'Camina al timón y toca el botón de interactuar':'Camina al timón y pulsa E',()=>man.helm],
+  [tc?'Toca el botón de disparar cañones':'Dispara los cañones con Espacio',()=>tutoShot],
+  [tc?'Acércate a un barco rival, deja el timón y toca saltar':'Acércate a un barco rival, deja el timón (E) y salta (J)',()=>!!boardedEnemy]];
+ let i=0,done=false;try{done=!!localStorage.getItem('mdc_tutorial');}catch{}
+ const box=document.createElement('div');box.hidden=true;
+ box.style.cssText='position:fixed;left:50%;top:calc(122px + env(safe-area-inset-top));transform:translateX(-50%);z-index:25;width:max-content;max-width:62vw;background:#0c1e26e6;border:1px solid #c9a35a;border-radius:10px;padding:6px 10px;color:#ffe9c0;font:700 12px system-ui;text-align:center';
+ const label=document.createElement('span'),skip=document.createElement('button');skip.textContent='Saltar';skip.style.cssText='margin-left:8px;font-size:11px';
+ box.append(label,skip);document.body.append(box);
+ const finish=()=>{done=true;box.remove();try{localStorage.setItem('mdc_tutorial','1');}catch{}};
+ skip.onclick=finish;
+ setInterval(()=>{if(done)return;box.hidden=!on||paused;if(box.hidden){tutoShot=false;return;}
+  if(i<1)tutoShot=false;
+  if(steps[i][1]()){i++;if(i===3){finish();setNotice('¡Ya sabes lo básico, capitán!',3);return;}}
+  label.textContent=`${i+1}/3 · ${steps[i][0]}`;},250);
+ if(tc){
+  const clean=t=>t.replace(/\s*\((M|H|G|R|C|E|J|F|P)\)/g,'').replace(/^[MQ]\s*·\s*/,'').replace(/ con H\b/,'');
+  const fix=el=>{if(!el)return;const run=()=>{const t=el.textContent,c=clean(t);if(c!==t)el.textContent=c;};run();new MutationObserver(run).observe(el,{childList:true,characterData:true,subtree:true});};
+  ['questText','hint','menuQuestStatus'].forEach(id=>fix($(id)));document.querySelectorAll('.menuAction').forEach(fix);
+  $('text').innerHTML='Recupera tesoros, aborda barcos y explora el mar.<br><br>Joystick para moverte y arrastra para mirar.';
+ }
+}
