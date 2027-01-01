@@ -144,6 +144,7 @@ const touchMove={x:0,y:0};
 const axisX=k=>clamp(k('KeyD','ArrowRight')-k('KeyA','ArrowLeft')+touchMove.x,-1,1);
 const axisY=k=>clamp(k('KeyW','ArrowUp')-k('KeyS','ArrowDown')+touchMove.y,-1,1);
 let swordEquipped=false,swordCooldown=0,swordSwing=0,swordDrawAmount=0,boardedEnemy=null,boardedLocal=new THREE.Vector3();
+const hands=[null,null];
 addEventListener('keydown',e=>{ if(/^(Arrow|Space)/.test(e.code))e.preventDefault(); keys.add(e.code); if(!e.repeat)act(e.code); });
 addEventListener('keyup',e=>keys.delete(e.code)); addEventListener('blur',()=>keys.clear());
 function act(c){ if(c==='KeyJ')jump(); if(c==='KeyE')use(); if(c==='KeyR')upgrade(); if(c==='KeyP')togglePause(); if(c==='Digit1'||c==='Numpad1')toggleSword(); if(c==='KeyF')attackSword(); if(c==='KeyM')missionAction(); if(c==='KeyH')hireCrew(); if(c==='KeyG')assignCrew(); if(c==='KeyC')customizeShip(); }
@@ -689,10 +690,11 @@ function frame(dt){ if(paused)return; for(const k of chests){ k.rotation.y+=dt*(
  // El arma es un objeto de la escena, no un hijo de la cámara: sigue la cámara en espacio mundo.
  // Así el renderizador de Three.js sí la dibuja en móviles y escritorio.
  cam.updateMatrixWorld(true);
- const swordOffset=new THREE.Vector3(.49+Math.sin(time*2.1)*.016,-.46+Math.sin(man.bob)*.035+(1-swordDrawAmount)*.76,-1.30).applyQuaternion(cam.quaternion);
+ const swordOffset=new THREE.Vector3((hands[1]==='sword'?-.49:.49)+Math.sin(time*2.1)*.016,-.46+Math.sin(man.bob)*.035+(1-swordDrawAmount)*.76,-1.30).applyQuaternion(cam.quaternion);
  swordRig.position.copy(cam.position).add(swordOffset);
- swordRig.quaternion.copy(cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-.16,-.18,-.24,'XYZ')));
+ swordRig.quaternion.copy(cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-.16,hands[1]==='sword'?.18:-.18,hands[1]==='sword'?.24:-.24,'XYZ')));
  swordRig.visible=on&&swordEquipped&&swordDrawAmount>.035&&!diving;
+ handsView(cam);
  swordPivot.position.y=(1-swordDrawAmount)*-.72;
  swordPivot.rotation.set(-.24-Math.sin(swing*Math.PI)*.98,-.12+Math.sin(swing*Math.PI)*.18,-.24+Math.sin(swing*Math.PI)*1.18);
  if(boardedEnemy&&foes.includes(boardedEnemy)){boardedEnemy.o.updateMatrixWorld();sw.copy(boardedEnemy.o.localToWorld(boardedLocal.clone()));} if(cam.fov!==72){cam.fov=72;cam.updateProjectionMatrix();}
@@ -884,8 +886,8 @@ function guide(el,rel,d,name){
 // --- Extras: sonido, día/noche, tormentas, buceo, artillero y menús ---
 {
 const U=world.uniforms, base=['uSunCol','uZenith','uHorizon','uGlow','uGround'].map(k=>[U[k].value,U[k].value.clone()]), swell0=SWELL.map(w=>w[4]);
-const sun0=world.sun.intensity, torch=new THREE.PointLight(0xff9a3c,0,55,1.4); scene.add(torch); let lit=false;
-const tb=document.createElement('button'); tb.id='torchBtn'; tb.textContent='🔥'; tb.onclick=()=>{lit=!lit;tb.style.background=lit?'#a4551b':'';}; $('menuToggle').before(tb); addEventListener('keydown',e=>{if(e.code==='KeyT')tb.click();});
+const sun0=world.sun.intensity, torch=new THREE.PointLight(0xff9a3c,0,55,1.4); scene.add(torch);
+
 let sea_t=0,creak=0,gunCool=0,lastLoot=null,sails=+localStorage.getItem('sails')||0,bub=0;
 // Diseño del diario (misiones y mejoras)
 document.head.insertAdjacentHTML('beforeend',`<style>body.dv #questText{display:none!important}body.dv #air{top:auto;bottom:130px}
@@ -926,8 +928,8 @@ extraStep=dt=>{
  const ear=away()?sw:p; sound.ear.x=ear.x;sound.ear.z=ear.z;sound.ear.yaw=man.yaw;
  const now=Date.now()/1000, day=clamp(.5+Math.cos(now/240*Math.PI*2),0,1), s=now%300, storm=clamp(Math.min(s-240,300-s)/12,0,1);
  const light=(.06+.94*day)*(1-storm*.55); world.sun.intensity=sun0*light;
- torch.intensity=lit?140*(.9+Math.random()*.2):0; torch.position.set(ear.x+Math.sin(man.yaw)*2,(away()?sw.y:6)+2,ear.z+Math.cos(man.yaw)*2);
- $('torchBtn').textContent=(day>.5?'☀':'🌙')+' 🔥'; document.body.classList.toggle('dv',diving);
+ const lit=hands.includes('torch')&&!diving; torch.intensity=lit?(torchRaise>0?260:130)*(.9+Math.random()*.2):0; torch.distance=torchRaise>0?90:55; torch.position.set(ear.x+Math.sin(man.yaw)*2,(away()?sw.y:7)+1,ear.z+Math.cos(man.yaw)*2);
+ document.body.classList.toggle('dv',diving);
  base.forEach(([v,o])=>v.copy(o).multiplyScalar(light)); scene.environmentIntensity=light;
  SWELL.forEach((w,i)=>w[4]=swell0[i]*(1+storm*1.4));
  if(!on||paused)return;
@@ -950,8 +952,53 @@ extraStep=dt=>{
  if(coop){if(!net.host){if(lastLoot!==null&&loot!==lastLoot&&net.ws.readyState===1)net.ws.send(JSON.stringify({t:'loot',d:loot-lastLoot}));if(NET.peer?.loot!==undefined)loot=NET.peer.loot;lastLoot=loot;}}else lastLoot=null;
 };
 }
+// --- Manos (derecha e izquierda), antorcha e islas con más detalle ---
+const torchRig=new THREE.Group(); let torchRaise=0, isleWait=0; const decor=new Map();
+{ const wood=pbrMat([.2,.09,.03],'wood',{roughness:.9}), cloth=new THREE.MeshStandardMaterial({color:0x4a2c14,roughness:1}), skin=new THREE.MeshStandardMaterial({color:0xb9825a,roughness:.7});
+ mesh(new THREE.CylinderGeometry(.035,.045,.62,8),wood,torchRig); mesh(new THREE.CylinderGeometry(.075,.06,.14,8),cloth,torchRig,0,.34,0);
+ mesh(new THREE.SphereGeometry(.085,10,8),skin,torchRig,0,-.12,0);
+ for(const [c,s,y] of [[0xff5a12,1,.5],[0xffd23a,.6,.47]])mesh(new THREE.ConeGeometry(.09*s,.3*s,8),new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:.9}),torchRig,0,y,0).name='flame';
+ scene.add(torchRig); torchRig.visible=false; }
+const slot=$('hotbar').children[1]; slot.outerHTML='<button class="slot" id="torchSlot" aria-label="Antorcha, tecla 2"><span class="key">2</span><span class="glyph" style="font-size:22px">🔥</span><span class="itemName">Antorcha</span></button>';
+function toggleTorch(){ if(!on)return; const i=hands.indexOf('torch'); if(i>=0)hands[i]=null; else { const free=hands.indexOf(null); if(free>=0)hands[free]='torch'; } syncHands(); sound.note(520,{level:.1,last:.3}); }
+$('torchSlot').onclick=toggleTorch; addEventListener('keydown',e=>{if(e.code==='Digit2'||e.code==='KeyT')toggleTorch();});
+document.head.insertAdjacentHTML('beforeend',`<style>#attackButton{display:none!important}#gunBtn{top:24%}.handBtn{position:fixed;z-index:34;top:46%;width:82px;height:82px;border-radius:50%;border:3px solid #c9a35a;background:rgba(13,34,44,.85);color:#fff;font:700 12px system-ui;touch-action:none}.handBtn b{display:block;font-size:26px}.handBtn[hidden]{display:none}#hand0{right:12px}#hand1{left:12px}#torchSlot.selected{outline:2px solid #ffb347}</style>`);
+document.body.insertAdjacentHTML('beforeend','<button class="handBtn" id="hand0" hidden></button><button class="handBtn" id="hand1" hidden></button>');
+const useHand=i=>{ if(!on||paused)return; if(hands[i]==='sword')attackSword(); else if(hands[i]==='torch'){torchRaise=2.5;sound.thud(.3,500);} };
+for(const i of [0,1])$('hand'+i).addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();useHand(i);});
+function syncHands(){
+ const i=hands.indexOf('sword'); if(swordEquipped&&i<0){const f=hands.indexOf(null);if(f>=0)hands[f]='sword';} if(!swordEquipped&&i>=0)hands[i]=null;
+ $('torchSlot').classList.toggle('selected',hands.includes('torch'));
+ for(const n of [0,1]){const b=$('hand'+n),it=hands[n];b.hidden=!on||!it;const key=it+n;if(it&&b.dataset.k!==key){b.dataset.k=key;b.innerHTML='<b>'+(it==='sword'?'⚔':'🔥')+'</b>'+(it==='sword'?'Atacar':'Levantar')+'<br>'+(n?'izq.':'der.');}}
+}
+function handsView(cam){
+ const i=hands.indexOf('torch'); torchRig.visible=on&&i>=0&&!diving; if(!torchRig.visible)return;
+ const up=torchRaise>0?.22:0; torchRig.position.set((i?-1:1)*.55,-.5+up+Math.sin(man.bob)*.03,-1.2).applyQuaternion(cam.quaternion).add(cam.position); torchRig.quaternion.copy(cam.quaternion);
+ for(const f of torchRig.children)if(f.name==='flame')f.scale.set(1,.85+Math.random()*.35,1);
+}
+// Islas: césped, arbustos, flores, cocos y espuma en la orilla
+const green=c=>new THREE.MeshStandardMaterial({color:c,roughness:.95,flatShading:true});
+const grassMat=green(0x4f8f34), bushMat=green(0x2f7030), flowerMat=green(0xff6f91), cocoMat=green(0x5a3418), pebbleMat=green(0x8d8a80);
+const capGeo=new THREE.SphereGeometry(1,28,12,0,Math.PI*2,0,Math.PI*.5), tuft=new THREE.ConeGeometry(.22,1,4), ball1=new THREE.IcosahedronGeometry(1,0), shore=new THREE.RingGeometry(.98,1.13,48).rotateX(-Math.PI/2);
+const foamMat=new THREE.MeshBasicMaterial({color:0xeaffff,transparent:true,opacity:.55,depthWrite:false});
+{const a=capGeo.attributes.position;for(let i=0;i<a.count;i++){const x=a.getX(i),z=a.getZ(i),n=1+Math.sin(x*11+z*5)*.09+Math.sin(z*17)*.05;a.setXYZ(i,x*n,a.getY(i),z*n);}capGeo.computeVertexNormals();}
+function decorate({x,z,r}){
+ const g=new THREE.Group(); g.position.set(x,0,z); let k=Math.abs(x*13+z*7)+1; const rnd=(a,b)=>{k=(k*16807)%2147483647;return a+(k%10000)/10000*(b-a);};
+ mesh(capGeo,grassMat,g,0,-.5,0).scale.set(r*.76,r*.235,r*.76);
+ const ground=q=>Math.max(-.4+r*.22*Math.sqrt(Math.max(0,1-(q/r)**2)), -.5+r*.235*Math.sqrt(Math.max(0,1-(q/(r*.76))**2)));
+ const scatter=(geo,mat,n,lo,hi,sy,s0,s1)=>{const m=new THREE.InstancedMesh(geo,mat,n),d=new THREE.Object3D();for(let i=0;i<n;i++){const a=rnd(0,6.28),q=r*rnd(lo,hi),s=rnd(s0,s1);d.position.set(Math.cos(a)*q,ground(q)+s*sy*.4,Math.sin(a)*q);d.rotation.y=rnd(0,6);d.scale.set(s,s*sy,s);d.updateMatrix();m.setMatrixAt(i,d.matrix);}g.add(m);};
+ scatter(tuft,grassMat,110,0,.72,1.2,.5,1.1); scatter(ball1,bushMat,22,.1,.65,.75,.6,1.5); scatter(ball1,flowerMat,30,.05,.68,1,.14,.25); scatter(ball1,cocoMat,10,.2,.6,1,.22,.34); scatter(ball1,pebbleMat,34,.8,.98,.6,.2,.8);
+ const ring=mesh(shore,foamMat,g,0,.3,0); ring.scale.set(r,1,r); g.userData={ring,r}; scene.add(g); return g;
+}
+function isleStep(dt){
+ torchRaise-=dt; syncHands();
+ isleWait-=dt; if(isleWait<0){isleWait=.6; const o=away()?sw:p, near=new Set(isles.filter(i=>Math.hypot(i.x-o.x,i.z-o.z)<260+i.r));
+  for(const i of near)if(!decor.has(i)){decor.set(i,decorate(i));break;}
+  for(const [i,g] of decor)if(!near.has(i)){scene.remove(g);g.children.forEach(c=>c.isInstancedMesh&&c.dispose());decor.delete(i);} }
+ for(const g of decor.values()){const s=g.userData.r*(1+Math.sin(time*1.6+g.position.x)*.025);g.userData.ring.scale.set(s,1,s);}
+}
 rnd01=Math.random;
-hud(); world.run({step:dt=>{leverStep(dt);netStep(dt);wakeStep(dt);extraStep(dt);},frame});
+hud(); world.run({step:dt=>{leverStep(dt);netStep(dt);wakeStep(dt);extraStep(dt);isleStep(dt);},frame});
 
 // --- Tutorial de 3 pasos y textos según el aparato ---
 var tutoShot;
