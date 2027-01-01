@@ -153,7 +153,8 @@ function moveStick(e){if(stickPointer!==e.pointerId)return;const r=stick.getBoun
 if(stick){stick.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();stickPointer=e.pointerId;stick.setPointerCapture?.(e.pointerId);moveStick(e);});stick.addEventListener('pointermove',e=>{if(stickPointer===e.pointerId){e.preventDefault();moveStick(e);}});const release=e=>{if(stickPointer===e.pointerId){stickPointer=null;touchMove.x=touchMove.y=0;stickKnob.style.transform='translate(0,0)';}};stick.addEventListener('pointerup',release);stick.addEventListener('pointercancel',release);stick.addEventListener('lostpointercapture',()=>{stickPointer=null;touchMove.x=touchMove.y=0;stickKnob.style.transform='translate(0,0)';});}
 
 // islas y cofres
-const R=(a,b)=>a+Math.random()*(b-a), sand=pbrTex([.82,.72,.57],'sand',`{ vec2 q=vWP.xz; float big=fbm(q*.18), fine=vnoise(q*9.), rip=sin(q.x*3.+q.y*1.2+fbm(q*.6)*7.); diffuseColor.rgb*=.86+.16*big+.10*(fine-.5)+.04*rip; diffuseColor.rgb*=1.-.35*smoothstep(.65,.05,vWP.y)*step(-3.,vWP.y); float grass=smoothstep(.9,1.7,vWP.y+fbm(q*.5)*1.4-.7); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.045,.14,.025)*(.5+1.1*vnoise(q*4.)),grass); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.72,.55),step(.93,vnoise(q*5.+7.))); }`,{roughness:.94,normalStrength:.72}), leaf=tex([.05,.2,.035],'diffuseColor.rgb*=.6+.8*vnoise(vec2(vO.y*9.,vO.x*3.)); diffuseColor.rgb*=1.+.6*smoothstep(.09,0.,abs(vO.x));',{side:THREE.DoubleSide},'vO=position; transformed.x+=sin(uTime*1.1+position.x*1.8+position.y)*max(position.y,0.)*.045;'),
+let seed=1234567, rnd01=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+const R=(a,b)=>a+rnd01()*(b-a), sand=pbrTex([.82,.72,.57],'sand',`{ vec2 q=vWP.xz; float big=fbm(q*.18), fine=vnoise(q*9.), rip=sin(q.x*3.+q.y*1.2+fbm(q*.6)*7.); diffuseColor.rgb*=.86+.16*big+.10*(fine-.5)+.04*rip; diffuseColor.rgb*=1.-.35*smoothstep(.65,.05,vWP.y)*step(-3.,vWP.y); float grass=smoothstep(.9,1.7,vWP.y+fbm(q*.5)*1.4-.7); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.045,.14,.025)*(.5+1.1*vnoise(q*4.)),grass); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.72,.55),step(.93,vnoise(q*5.+7.))); }`,{roughness:.94,normalStrength:.72}), leaf=tex([.05,.2,.035],'diffuseColor.rgb*=.6+.8*vnoise(vec2(vO.y*9.,vO.x*3.)); diffuseColor.rgb*=1.+.6*smoothstep(.09,0.,abs(vO.x));',{side:THREE.DoubleSide},'vO=position; transformed.x+=sin(uTime*1.1+position.x*1.8+position.y)*max(position.y,0.)*.045;'),
  rock=pbrTex([.82,.81,.75],'stone','diffuseColor.rgb*=.88+.22*fbm(vO.xy*2.5+vO.z*1.7);',{roughness:.97,flatShading:true,normalStrength:.82}), trunk=pbrTex([.66,.52,.36],'wood','diffuseColor.rgb*=.9+.15*vnoise(vO.xy*14.);',{roughness:.9,normalStrength:.7});
 const isles=[], islandDummy=new THREE.Object3D();
 // Los grupos se separan por sectores angulares: Three.js puede descartar un sector
@@ -693,4 +694,56 @@ for(let i=0;i<3;i++){const knuckle=mesh(new THREE.SphereGeometry(.028,7,6),handM
 swordRig.scale.setScalar(.78);swordRig.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});swordRig.visible=false;
 
 world.ready().then(()=>{document.documentElement.dataset.pbr='ready';}).catch(e=>{console.warn('No se pudieron cargar algunos mapas PBR; se conservarán los materiales base.',e);document.documentElement.dataset.pbr='fallback';});
-hud(); world.run({step,frame});
+
+// --- Multijugador: Coop (mismo barco) y PvE (dos barcos) ---
+const NET={link:null,peer:null,other:null,avatar:null,tick:0,echo:false};
+const localShoot=shoot;
+shoot=function(from,to,mine){ localShoot(from,to,mine); const l=NET.link; if(l&&mine&&!NET.echo&&l.ws.readyState===1){const a=from.position;l.ws.send(JSON.stringify({t:'fire',x:a.x,z:a.z,tx:to.x,tz:to.z}));} };
+function netJoin(l){
+ NET.link=l; NET.peer=null; let n=0;
+ l.ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.t==='state'){if(!NET.peer)setNotice('Tu compañero está conectado',3);NET.peer=m;}
+  else if(m.t==='fire'&&on){NET.echo=true;localShoot({position:new THREE.Vector3(m.x,3,m.z)},{x:m.tx,z:m.tz},true);NET.echo=false;}
+  else if(m.t==='bye'){netClear();setNotice('Tu compañero se desconectó',3);}};
+ l.ws.onclose=()=>{netClear();NET.link=null;setNotice('Conexión perdida',3);};
+ if(!l.host){ for(const f of foes)scene.remove(f.o); foes.length=0; if(l.mode==='pve')p.x=28; }
+}
+function netClear(){ if(NET.other)scene.remove(NET.other); if(NET.avatar)NET.avatar.removeFromParent(); NET.other=NET.avatar=NET.peer=null; }
+function netApply(){
+ const l=NET.link,m=NET.peer; if(!m)return; const coop=l.mode==='coop';
+ if(!NET.avatar)NET.avatar=pirateModel('crew',[.5,.08,.08]);
+ const a=NET.avatar;
+ if(m.away){ if(a.parent!==scene)scene.add(a); a.scale.setScalar(2.3); a.position.set(m.away[0],m.away[1]-3,m.away[2]); a.rotation.y=m.yaw+0; }
+ else{
+  let deck=me.o;
+  if(!coop){ if(!NET.other)NET.other=ship([.2,.45,.7]); deck=NET.other; const o=NET.other.position;o.x+=(m.x-o.x)*.25;o.z+=(m.z-o.z)*.25;o.y=wave(o.x,o.z,time);NET.other.rotation.set(0,m.h,0); }
+  if(a.parent!==deck)deck.add(a); a.scale.setScalar(1); a.position.set(m.man[0],1.78,m.man[1]); a.rotation.y=m.yaw;
+ }
+ if(l.host)return;
+ // El invitado copia los enemigos del anfitrión
+ spawnIn=1e9;
+ const ids=new Set(m.foes.map(q=>q[0]));
+ for(const f of foes)if(!ids.has(f.netId)&&!f.sinking)beginEnemySink(f);
+ for(const [id,x,z,h,hp] of m.foes){
+  let f=foes.find(q=>q.netId===id);
+  if(!f){f={netId:id,o:ship([.28,.02,.02]),h,hp:999,cd:2.5,state:'approach',crew:[],captainAlive:true,stun:0,bumpAt:0,side:1};f.o.position.set(x,0,z);foes.push(f);addEnemyCrew(f);}
+  if(f.sinking)continue; const o=f.o.position;o.x+=(x-o.x)*.25;o.z+=(z-o.z)*.25;f.h=h;f.hp=999;
+ }
+ if(coop){ man.helm=false; me.v=0; p.x+=(m.x-p.x)*.25; p.z+=(m.z-p.z)*.25; me.h+=angle(m.h-me.h)*.25; life=m.life; if(life<=0&&!playerSinking)beginPlayerSink(); }
+}
+let nextFoeId=1;
+function netSend(){
+ const l=NET.link; if(l.ws.readyState!==1)return;
+ const s={t:'state',x:p.x,z:p.z,h:me.h,man:[man.x,man.z],yaw:man.yaw,away:away()?[sw.x,sw.y,sw.z]:null,life};
+ if(l.host)s.foes=foes.filter(f=>!f.sinking&&!f.captured).map(f=>[f.netId??=nextFoeId++,f.o.position.x,f.o.position.z,f.h,f.hp]);
+ l.ws.send(JSON.stringify(s));
+}
+function netStep(dt){
+ const l=window.MDC_NET;
+ if(l&&on){netJoin(l);window.MDC_NET=null;}
+ if(NET.link&&on)netApply();
+ step(dt);
+ if(NET.link&&on&&(NET.tick+=dt)>=.1){NET.tick=0;netSend();}
+}
+rnd01=Math.random;
+hud(); world.run({step:netStep,frame});

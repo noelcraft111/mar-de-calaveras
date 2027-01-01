@@ -339,7 +339,7 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
 <div id="questText">Q · Encargo: Carta del corsario</div>
 <div id="targetInfo" hidden><span id="targetName">BARCO RIVAL</span><div id="targetTrack"><i id="targetFill"></i></div></div>
 <div id="oxygen" hidden>OXÍGENO <b id="oxygenSeconds">40</b>s<div id="oxygenTrack"><i id="oxygenFill"></i></div></div>
-<div id="panel"><h1 id="head">Mar de Calaveras</h1><p id="text">El océano esconde riquezas, ruinas y naufragios. Explora las islas, recupera reliquias, bucea por tesoros hundidos, aborda barcos rivales y captura sus cubiertas.<br><br>Móvil: joystick para moverte, arrastra para mirar. PC: WASD + ratón · E: timón/interactuar · J: saltar/abordar · 1: espada · F: atacar · Espacio: cañones · P: pausa.</p><div class="startActions"><button id="go">Jugar Offline</button><button id="btnCreateRoom" class="mpBtn" type="button">Crear Partida</button><button id="btnJoinRoom" class="mpBtn" type="button">Unirse a Partida</button></div><div id="mpBox" hidden><label for="mpRoomInput" id="mpLabel">Código de sala (Co-op / PvE)</label><input id="mpRoomInput" type="text" maxlength="20" placeholder="EJ. ARMADA-1" autocomplete="off"><label for="mpUrlInput" hidden>URL del puente Cloudflare</label><input id="mpUrlInput" type="url" hidden value="https://mar-de-calaveras-bridge.noelcraft111.workers.dev" placeholder="https://mar-de-calaveras-bridge.noelcraft111.workers.dev" autocomplete="off" style="text-transform:none;font-weight:500"><div class="startActions"><button id="mpConnect" class="mpBtn" type="button" style="flex:1">Entrar a la sala</button><button id="mpCancel" class="mpBtn" type="button">Cerrar</button></div><div id="mpStatus"></div></div></div>
+<div id="panel"><h1 id="head">Mar de Calaveras</h1><p id="text">El océano esconde riquezas, ruinas y naufragios. Explora las islas, recupera reliquias, bucea por tesoros hundidos, aborda barcos rivales y captura sus cubiertas.<br><br>Móvil: joystick para moverte, arrastra para mirar. PC: WASD + ratón · E: timón/interactuar · J: saltar/abordar · 1: espada · F: atacar · Espacio: cañones · P: pausa.</p><div class="startActions"><button id="go">Jugar Offline</button><button id="btnCreateRoom" class="mpBtn" type="button">Crear Partida</button><button id="btnJoinRoom" class="mpBtn" type="button">Unirse a Partida</button></div><div id="mpBox" hidden><label for="mpRoomInput" id="mpLabel">Código de sala (Co-op / PvE)</label><select id="mpMode" aria-label="Modo"><option value="coop">Coop: los dos en el mismo barco</option><option value="pve">PvE: cada uno con su barco</option></select><input id="mpRoomInput" type="text" maxlength="20" placeholder="EJ. ARMADA-1" autocomplete="off"><label for="mpUrlInput" hidden>URL del puente Cloudflare</label><input id="mpUrlInput" type="url" hidden value="https://mar-de-calaveras-bridge.noelcraft111.workers.dev" placeholder="https://mar-de-calaveras-bridge.noelcraft111.workers.dev" autocomplete="off" style="text-transform:none;font-weight:500"><div class="startActions"><button id="mpConnect" class="mpBtn" type="button" style="flex:1">Entrar a la sala</button><button id="mpCancel" class="mpBtn" type="button">Cerrar</button></div><div id="mpStatus"></div></div></div>
 <div id="topbuttons">
   <button id="menuToggle" aria-label="Abrir diario de barco: misiones, tripulación y mejoras">☰ Menú</button>
   <button id="mute" aria-label="Silenciar o activar sonido">♫</button>
@@ -443,36 +443,29 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
   const genCode=()=>`MAR-${Math.random().toString(36).slice(2,6).toUpperCase()}`;
   document.getElementById('btnCreateRoom').addEventListener('click',()=>{
     mpBox.hidden=false;
+    document.getElementById('mpMode').hidden=false;
     mpLabel.textContent='Tu código de sala (compártelo con tus amigos)';
     if(!mpRoom.value)mpRoom.value=genCode();
     mpStatus.textContent='Sala lista: '+mpRoom.value+'. Pulsa "Entrar a la sala" para iniciar.';
   });
   document.getElementById('btnJoinRoom').addEventListener('click',()=>{
     mpBox.hidden=false;
+    document.getElementById('mpMode').hidden=true;
     mpLabel.textContent='Escribe el código de sala de tu amigo';
     mpRoom.focus();
     mpStatus.textContent='Introduce el código de la sala.';
   });
   document.getElementById('mpCancel').addEventListener('click',()=>{mpBox.hidden=true;mpStatus.textContent='';});
-  document.getElementById('mpConnect').addEventListener('click',async()=>{
-    const roomId=(mpRoom.value||genCode()).trim().toUpperCase();
-    mpRoom.value=roomId;
-    const base=(mpUrl.value||'https://mar-de-calaveras-bridge.noelcraft111.workers.dev').trim().replace(/\/+$/,'');
-    if(!base){
-      mpStatus.textContent='Falta la URL del puente Cloudflare. Despliega cloudflare/worker.js o pulsa "Jugar Offline".';
-      return;
-    }
+  document.getElementById('mpConnect').addEventListener('click',()=>{
+    const roomId=(mpRoom.value||genCode()).trim().toUpperCase(); mpRoom.value=roomId;
+    const mode=document.getElementById('mpMode').value;
     mpStatus.textContent='Conectando a '+roomId+'...';
-    try{
-      const res=await fetch(base+'/api/join',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({roomId,name:'Corsario'})});
-      const data=await res.json();
-      if(!res.ok||!data.ok)throw new Error(data.error||'No se pudo conectar');
-      window.MDC_NET={base,roomId,playerId:data.playerId,snapshot:data.snapshot};
-      mpStatus.textContent='¡Conectado a '+roomId+'! Iniciando...';
-      setTimeout(()=>document.getElementById('go').click(),400);
-    }catch(err){
-      mpStatus.textContent='Error al conectar: '+(err?.message||err);
-    }
+    const ws=new WebSocket((mpUrl.value||'https://mar-de-calaveras-bridge.noelcraft111.workers.dev').replace(/^http/,'ws')+'/ws?room='+encodeURIComponent(roomId)+'&mode='+mode);
+    ws.onerror=()=>{mpStatus.textContent='No se pudo conectar (¿sala llena?).';};
+    ws.onmessage=e=>{const m=JSON.parse(e.data); if(m.t!=='welcome')return; ws.onmessage=null;
+      window.MDC_NET={ws,host:m.host,mode:m.mode};
+      mpStatus.textContent='Conectado: '+(m.mode==='coop'?'Coop':'PvE')+(m.host?' (anfitrión)':'');
+      setTimeout(()=>document.getElementById('go').click(),600);};
   });
 })();
 </script>
