@@ -109,7 +109,8 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   }
   const nightZen=v3(PALETTES.night.zenith), dayZen=v3(PALETTES.noon.zenith), nightHor=v3(PALETTES.night.horizon), dayHor=v3(PALETTES.noon.horizon), warmHor=new THREE.Vector3(.95,.43,.28), nightGlow=v3(PALETTES.night.glow), dayGlow=v3(PALETTES.noon.glow), warmGlow=new THREE.Vector3(1.2,.48,.25), nightGround=v3(PALETTES.night.ground), dayGround=v3(PALETTES.noon.ground), warmSun=new THREE.Color(1,.48,.27), whiteSun=new THREE.Color(1,.94,.84);
   function setDayCycle(progress, storm=0){
-    const a=((progress%1)+1)%1*Math.PI*2;
+    // Start well above the horizon so a new session never begins in near-dark twilight.
+    const a=((progress%1)+1)%1*Math.PI*2+Math.PI/3;
     sunDir.set(Math.cos(a),Math.sin(a),-.34).normalize(); moonDir.copy(sunDir).negate();
     const daylight=smooth(-.14,.24,sunDir.y), twilight=Math.exp(-Math.pow(sunDir.y/.16,2)), night=1-daylight;
     sun.color.copy(warmSun).lerp(whiteSun,smooth(.02,.34,sunDir.y));
