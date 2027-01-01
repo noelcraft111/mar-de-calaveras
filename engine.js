@@ -67,6 +67,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
     uHazeH: { value: P.hazeHeight },
     uDay: { value: palette === 'night' ? 0 : palette === 'noon' ? 1 : .45 },
     uStorm: { value: 0 },
+    uClouds: { value: P.clouds ?? 1 },
   };
 
   // Any three.js material becomes part of the world here. Give it GLSL to add at the usual places:
@@ -97,7 +98,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
 
   // Sky: drawn last, only where nothing else is.
   // Sky: animated volumetric cloud layers, day/night sun & moon, stars.
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { ...uniforms, uStars: { value: P.stars }, uClouds: { value: P.clouds ?? 1 } },
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { ...uniforms, uStars: { value: P.stars } },
     vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.); gl_Position=p.xyww; }',
     fragmentShader: `varying vec3 vD; uniform float uStars,uClouds; ${SKY}
     float cloudDensity(vec2 p, float h){
@@ -197,8 +198,8 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   const target = (w, h, o = {}) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
   const down = pass(`uniform sampler2D t; uniform vec2 px; uniform float first; void main(){ vec3 c=vec3(0.); float w=0.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec3 s=texture2D(t,vUv+vec2(x,y)*px).rgb; if(!(dot(s,s)<1e8)) s=vec3(0.); /* one broken pixel would spread over the whole picture */ s=clamp(s,0.,40.); float k=(2.-abs(float(x)))*(2.-abs(float(y))); if(first>0.) k/=1.+max(s.r,max(s.g,s.b)); c+=s*k; w+=k; } c/=w; if(first>0.){ float l=max(c.r,max(c.g,c.b)); c*=smoothstep(.75,2.2,l); } gl_FragColor=vec4(c,1.); }`, { t: { value: null }, px: { value: new THREE.Vector2() }, first: { value: 0 } });
   const up = pass(`uniform sampler2D t,b; uniform vec2 px; void main(){ vec3 c=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) c+=texture2D(b,vUv+vec2(x,y)*px).rgb*(2.-abs(float(x)))*(2.-abs(float(y)))/16.; gl_FragColor=vec4(texture2D(t,vUv).rgb+c*.85,1.); }`, { t: { value: null }, b: { value: null }, px: { value: new THREE.Vector2() } });
-  const look = { exposure: P.exposure, bloom: .085, shafts: .075, vignette: .34, grain: .022, saturation: 1.06, sharp: .16, contrast: .22, speed: 0, fade: 0 };
-  const finish = pass(`uniform sampler2D t,b; uniform vec3 sunAt,shade; uniform float exposure,bloom,shafts,vignette,grain,saturation,speed,fade,sharp,contrast,time,wide;
+  const look = { exposure: P.exposure, bloom: .085, shafts: .075, vignette: .34, grain: .022, saturation: 1.06, sharp: .16, contrast: .22, speed: 0, fade: 0, fxaa: 1 };
+  const finish = pass(`uniform sampler2D t,b; uniform vec3 sunAt,shade; uniform float exposure,bloom,shafts,vignette,grain,saturation,speed,fade,sharp,contrast,time,wide,fxaa;
     float dice(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
     vec3 tone(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
     float luma(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
@@ -222,7 +223,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
       return (lB<lMin||lB>lMax)?rgbA:rgbB;
     }
     void main(){ vec2 m=vUv-.5, p=1./vec2(textureSize(t,0)); vec3 c; float r=length(m*vec2(1.,1./wide)), k=speed*smoothstep(.3,.7,r)*.026, o=dice(gl_FragCoord.xy+time*61.);
-      if(k>.0008){ c=vec3(0.); for(int i=0;i<8;i++) c+=texture2D(t,vUv-m*k*(float(i)+o)/8.).rgb; c/=8.; } else c=sampleFXAA(t,vUv,p);
+      if(k>.0008){ c=vec3(0.); for(int i=0;i<8;i++) c+=texture2D(t,vUv-m*k*(float(i)+o)/8.).rgb; c/=8.; } else c=fxaa>0.5?sampleFXAA(t,vUv,p):texture2D(t,vUv).rgb;
       if(!(dot(c,c)<1e8)) c=vec3(.5);
       { vec3 a=texture2D(t,vUv+vec2(p.x,0.)).rgb,b2=texture2D(t,vUv-vec2(p.x,0.)).rgb,d=texture2D(t,vUv+vec2(0.,p.y)).rgb,e=texture2D(t,vUv-vec2(0.,p.y)).rgb, lo=min(min(a,b2),min(d,e)), hi=max(max(a,b2),max(d,e)); c=clamp(c+(c*4.-a-b2-d-e)*(sharp*.55),min(lo,c),max(hi,c)); }
       c+=texture2D(b,vUv).rgb*bloom;
