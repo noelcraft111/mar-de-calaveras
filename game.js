@@ -28,9 +28,11 @@ const seaNormal=`{ vec2 p=vWP.xz; vec2 g=vec2(0.); for(int i=0;i<4;i++){ float f
 // Malla del mar: densa cerca del jugador y muy amplia hacia el horizonte
 function seaGeometry(){const g=new THREE.PlaneGeometry(2,2,150,150).rotateX(-Math.PI/2),p=g.attributes.position,far=u=>8000*(.045*u+.955*u**5);
  for(let i=0;i<p.count;i++)p.setXYZ(i,far(p.getX(i)),0,far(p.getZ(i)));return g;}
-const sea=mesh(seaGeometry(),pbrMat([.012,.085,.11],'water',{physical:true,roughness:.09,metalness:.035,transparent:true,opacity:.72,forceSinglePass:true,clearcoat:.38,clearcoatRoughness:.13,normalStrength:.48,side:THREE.DoubleSide}, {normal:seaNormal,light:`{ vec3 V=normalize(vViewPosition); float fr=pow(1.-clamp(abs(dot(normal,V)),0.,1.),4.);
+const sea=mesh(seaGeometry(),pbrMat([.018,.13,.18],'water',{physical:true,roughness:.12,metalness:.025,transparent:true,opacity:.88,forceSinglePass:true,clearcoat:.38,clearcoatRoughness:.13,normalStrength:.48,side:THREE.DoubleSide}, {normal:seaNormal,light:`{ vec3 V=normalize(vViewPosition); float fr=pow(1.-clamp(abs(dot(normal,V)),0.,1.),4.);
  vec3 R=inverseTransformDirection(reflect(-V,normal),viewMatrix); vec3 sky=mix(uHorizon,uZenith,clamp(R.y*1.6,0.,1.))+uSunCol*pow(max(dot(R,uSun),0.),220.)*3.;
- outgoingLight=mix(outgoingLight,sky,clamp(fr*.85+.04,0.,.8));
+ sky=max(sky,vec3(.025,.11,.16));
+ outgoingLight=mix(outgoingLight,sky,clamp(fr*.82+.12,0.,.84));
+ outgoingLight=max(outgoingLight,vec3(.012,.045,.07));
  float crest=smoothstep(.65,1.25,vWP.y)*smoothstep(.45,.75,vnoise(vWP.xz*.7+uTime*.3));
  outgoingLight=mix(outgoingLight,(uHorizon+uSunCol)*.4,crest*.6);
  if(diffuseColor.a<.99)diffuseColor.a=mix(diffuseColor.a,1.,max(fr,crest)); }`}),scene);
@@ -719,7 +721,7 @@ function frame(dt){ if(paused)return; for(const k of chests){ k.rotation.y+=dt*(
  // El arma es un objeto de la escena, no un hijo de la cámara: sigue la cámara en espacio mundo.
  // Así el renderizador de Three.js sí la dibuja en móviles y escritorio.
  cam.updateMatrixWorld(true);
- const swordOffset=new THREE.Vector3((hands[1]==='sword'?-.49:.49)+Math.sin(time*2.1)*.016,-.46+Math.sin(man.bob)*.035+(1-swordDrawAmount)*.76,-1.30).applyQuaternion(cam.quaternion);
+ const swordOffset=new THREE.Vector3((hands[1]==='sword'?-.46:.46)+Math.sin(time*2.1)*.014,-.49+Math.sin(man.bob)*.028+(1-swordDrawAmount)*.76,-1.46).applyQuaternion(cam.quaternion);
  swordRig.position.copy(cam.position).add(swordOffset);
  swordRig.quaternion.copy(cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-.16,hands[1]==='sword'?.18:-.18,hands[1]==='sword'?.24:-.24,'XYZ')));
  swordRig.visible=on&&swordEquipped&&swordDrawAmount>.035&&!diving;
@@ -760,11 +762,16 @@ mesh(bladeGeo,bladeMat,swordPivot,0,.205,-.032);
 mesh(new THREE.BoxGeometry(.018,.9,.012),edgeMat,swordPivot,.008,.72,.038);
 mesh(new THREE.BoxGeometry(.012,.84,.009),cuffMat,swordPivot,-.052,.67,.039);
 // Mano rodeando la empuñadura, con nudillos y dedos separados.
-const palm=mesh(new THREE.SphereGeometry(.135,12,9),handMat,swordPivot,.015,-.245,.105);palm.scale.set(.92,1.08,.84);
-for(let i=0;i<4;i++){const finger=mesh(new THREE.CapsuleGeometry(.034,.13,4,7),handMat,swordPivot,-.09+i*.052,-.155,.175);finger.rotation.z=-.18+i*.105;finger.rotation.x=.08;}
-const thumb=mesh(new THREE.CapsuleGeometry(.04,.15,4,7),handMat,swordPivot,.132,-.245,.105);thumb.rotation.z=.78;thumb.rotation.x=-.18;
-for(let i=0;i<3;i++){const knuckle=mesh(new THREE.SphereGeometry(.028,7,6),handMat,swordPivot,-.07+i*.052,-.095,.19);}
-swordRig.scale.setScalar(.78);swordRig.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});swordRig.visible=false;
+const palm=mesh(new THREE.SphereGeometry(.108,14,11),handMat,swordPivot,.01,-.235,.105);palm.scale.set(.9,1.02,.72);
+for(let i=0;i<4;i++){
+ const x=-.078+i*.05,y=-.15-i*.009;
+ const finger=mesh(new THREE.CapsuleGeometry(.024,.105,5,8),handMat,swordPivot,x,y,.17);
+ finger.rotation.z=-.17+i*.095;finger.rotation.x=.17;
+ mesh(new THREE.SphereGeometry(.023,8,7),handMat,swordPivot,x-.005,y-.055,.195);
+}
+const thumb=mesh(new THREE.CapsuleGeometry(.028,.105,5,8),handMat,swordPivot,.112,-.235,.11);thumb.rotation.z=.82;thumb.rotation.x=-.18;
+for(let i=0;i<3;i++)mesh(new THREE.SphereGeometry(.022,8,7),handMat,swordPivot,-.065+i*.05,-.095,.185);
+swordRig.scale.setScalar(.7);swordRig.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});swordRig.visible=false;
 
 world.ready().then(()=>{document.documentElement.dataset.pbr='ready';}).catch(e=>{console.warn('No se pudieron cargar algunos mapas PBR; se conservarán los materiales base.',e);document.documentElement.dataset.pbr='fallback';});
 
@@ -884,18 +891,55 @@ function leverStep(dt){
  }
 }
 // --- Menú de gráficos y rendimiento ---
-const PRESETS={bajo:{res:.6,shadows:false,waves:false,fx:false,clear:false,bottom:false},medio:{res:.8,shadows:false,waves:true,fx:true,clear:true,bottom:true},alto:{res:1,shadows:true,waves:true,fx:true,clear:true,bottom:true}};
-const gfx={...PRESETS.alto}; try{Object.assign(gfx,JSON.parse(localStorage.getItem('gfx')||'{}'));}catch{}
+const PRESETS={
+ bajo:{res:.6,shadows:false,waves:true,fx:false,clear:false,bottom:false,clouds:false,antialias:0,fxaa:true},
+ medio:{res:.8,shadows:false,waves:true,fx:true,clear:true,bottom:true,clouds:true,antialias:2,fxaa:true},
+ alto:{res:1,shadows:true,waves:true,fx:true,clear:true,bottom:true,clouds:true,antialias:4,fxaa:true}
+};
+// Primera carga de esta versión: descarta el perfil gráfico alto heredado y arranca en mínimos.
+try{if(localStorage.getItem('gfx-default-v2')!=='1'){localStorage.removeItem('gfx');localStorage.setItem('gfx-default-v2','1');}}catch{}
+const gfx={...PRESETS.bajo}; try{Object.assign(gfx,JSON.parse(localStorage.getItem('gfx')||'{}'));}catch{}
 function applyGfx(){
- canvas.dataset.scale=gfx.res; world.resize(); sea.material.opacity=gfx.clear?.72:1; world.sun.castShadow=gfx.shadows;
- sea.userData.set=0; try{localStorage.setItem('gfx',JSON.stringify(gfx));}catch{}
+ gfx.res=clamp(Number(gfx.res)||.6,.5,1.1);
+ gfx.antialias=[0,2,4].includes(Number(gfx.antialias))?Number(gfx.antialias):0;
+ canvas.dataset.scale=String(gfx.res);
+ world.setAntialiasing(gfx.antialias);
+ world.look.fxaa=gfx.fxaa?1:0;
+ world.setClouds(gfx.clouds);
+ sea.material.opacity=gfx.clear?.84:1;
+ world.sun.castShadow=!!gfx.shadows;
+ sea.userData.set=0;
+ try{localStorage.setItem('gfx',JSON.stringify(gfx));}catch{}
 }
-{ document.head.insertAdjacentHTML('beforeend',`<style>#gfxBtn{position:fixed;z-index:60;top:calc(6px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:18px;padding:5px 12px}#gfxBtn,#gfxBox,#gfxBox button,#gfxBox select{background:#0d222c;color:#f6dfab;border:1px solid #c9a35a;border-radius:10px}#gfxBox{position:fixed;z-index:61;top:50px;left:50%;transform:translateX(-50%);padding:12px;width:260px;max-height:75vh;overflow:auto;font:14px system-ui}#gfxBox[hidden]{display:none}#gfxBox label{display:flex;justify-content:space-between;align-items:center;margin:9px 0}#gfxBox button{padding:6px 10px;margin:2px}</style>`);
- document.body.insertAdjacentHTML('beforeend','<button id="gfxBtn" aria-label="Gráficos">⚙</button><div id="gfxBox" hidden></div>');
- const box=$('gfxBox'), names={shadows:'Sombras',waves:'Olas animadas',fx:'Espuma y bruma',clear:'Agua transparente',bottom:'Ver fondo y cuevas'};
- const draw=()=>{box.innerHTML=Object.keys(PRESETS).map(n=>`<button data-p="${n}">${n[0].toUpperCase()+n.slice(1)}</button>`).join('')+'<label>Resolución<select data-k="res">'+[.5,.6,.8,1].map(v=>`<option value="${v}" ${v===gfx.res?'selected':''}>${v*100} %</option>`).join('')+'</select></label>'+Object.entries(names).map(([k,n])=>`<label>${n}<input type="checkbox" data-k="${k}" ${gfx[k]?'checked':''}></label>`).join('');};
- box.onclick=e=>{const n=e.target.dataset.p;if(n){Object.assign(gfx,PRESETS[n]);applyGfx();draw();}};
- box.onchange=e=>{const k=e.target.dataset.k;gfx[k]=k==='res'?+e.target.value:e.target.checked;applyGfx();};
+{
+ document.head.insertAdjacentHTML('beforeend',`<style>
+ #gfxBtn{position:fixed;z-index:60;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:19px;width:42px;height:42px;padding:5px;box-shadow:0 5px 18px #0008}
+ #gfxBtn,#gfxBox,#gfxBox button,#gfxBox select{background:#0d222c;color:#f6dfab;border:1px solid #c9a35a;border-radius:10px}
+ #gfxBox{position:fixed;z-index:61;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:14px;width:min(350px,92vw);max-height:76vh;overflow:auto;font:13px/1.35 system-ui;background:linear-gradient(160deg,#183744,#091922);box-shadow:0 16px 48px #000b}
+ #gfxBox[hidden]{display:none}
+ #gfxBox .gfxTitle{font:700 18px Georgia,serif;color:#ffd98a;margin:0 0 4px}
+ #gfxBox .gfxHelp{display:block;color:#c8d9dc;font-size:11px;margin:0 0 10px}
+ #gfxBox .gfxPresets{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:9px 0 14px}
+ #gfxBox .gfxPresets button{padding:9px 4px;font-weight:700}
+ #gfxBox label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 0;padding-bottom:8px;border-bottom:1px solid #ffffff18}
+ #gfxBox select{min-width:118px;padding:7px 8px}
+ #gfxBox input[type=checkbox]{width:19px;height:19px;accent-color:#d8aa56}
+ @media(max-width:600px){#gfxBox{top:calc(56px + env(safe-area-inset-top));max-height:70vh}}
+ </style>`);
+ document.body.insertAdjacentHTML('beforeend','<button id="gfxBtn" aria-label="Ajustes gráficos" title="Ajustes gráficos">⚙</button><div id="gfxBox" hidden></div>');
+ const box=$('gfxBox'), names={
+  fxaa:'Suavizado FXAA',shadows:'Sombras dinámicas',waves:'Olas animadas',
+  fx:'Espuma y bruma',clear:'Agua transparente',clouds:'Nubes volumétricas',bottom:'Detalles submarinos'
+ };
+ const draw=()=>{
+  box.innerHTML='<div class="gfxTitle">Ajustes gráficos</div><small class="gfxHelp">Los cambios se guardan automáticamente en este dispositivo.</small>'+
+   '<div class="gfxPresets"><button data-p="bajo">Mínimos</button><button data-p="medio">Medios</button><button data-p="alto">Altos</button></div>'+
+   '<label>Resolución<select data-k="res">'+[.5,.6,.7,.8,1].map(v=>`<option value="${v}" ${v===gfx.res?'selected':''}>${Math.round(v*100)} %</option>`).join('')+'</select></label>'+
+   '<label>Antialiasing<select data-k="antialias">'+[[0,'Desactivado'],[2,'MSAA 2×'],[4,'MSAA 4×']].map(([v,n])=>`<option value="${v}" ${v===gfx.antialias?'selected':''}>${n}</option>`).join('')+'</select></label>'+
+   Object.entries(names).map(([k,n])=>`<label>${n}<input type="checkbox" data-k="${k}" ${gfx[k]?'checked':''}></label>`).join('');
+ };
+ box.onclick=e=>{const preset=e.target.closest('[data-p]')?.dataset.p;if(preset){Object.assign(gfx,PRESETS[preset]);applyGfx();draw();}};
+ box.onchange=e=>{const k=e.target.dataset.k;if(!k)return;gfx[k]=(k==='res'||k==='antialias')?Number(e.target.value):e.target.checked;applyGfx();draw();};
  $('gfxBtn').onclick=()=>{box.hidden=!box.hidden;draw();};
  for(const el of [box,$('gfxBtn')])for(const ev of ['pointerdown','touchstart','keydown'])el.addEventListener(ev,e=>e.stopPropagation());
 }
@@ -999,18 +1043,25 @@ const torchRig=new THREE.Group(); let torchRaise=0, isleWait=0; const decor=new 
  for(let i=0;i<4;i++){const a=i*Math.PI/2,prong=mesh(new THREE.CylinderGeometry(.009,.014,.21,6),brass,torchRig,Math.cos(a)*.078,.51,Math.sin(a)*.078);prong.rotation.z=Math.cos(a)*-.16;prong.rotation.x=Math.sin(a)*.16;}
  const rim=mesh(new THREE.TorusGeometry(.09,.014,7,18),brass,torchRig,0,.44,0);rim.rotation.x=Math.PI/2;
  // Antebrazo con manga y puño de cuero.
- const forearm=mesh(new THREE.CapsuleGeometry(.105,.36,5,9),sleeve,torchRig,0,-.48,.055);forearm.rotation.z=.10;
+ const forearm=mesh(new THREE.CapsuleGeometry(.088,.32,6,10),sleeve,torchRig,0,-.48,.055);forearm.rotation.z=.10;
  mesh(new THREE.CylinderGeometry(.116,.116,.095,10),brass,torchRig,0,-.245,.05);
  // Palma rodeando el mango; cuatro dedos y pulgar claramente diferenciados.
- const palm=mesh(new THREE.SphereGeometry(.12,12,9),skin,torchRig,0,-.105,.13);palm.scale.set(.9,.82,.72);
- for(let i=0;i<4;i++){const finger=mesh(new THREE.CapsuleGeometry(.027,.105,4,7),skin,torchRig,-.085+i*.055,-.105,.205);finger.rotation.z=-.17+i*.105;finger.rotation.x=.12;}
- const thumb=mesh(new THREE.CapsuleGeometry(.034,.13,4,7),skin,torchRig,.13,-.17,.14);thumb.rotation.z=.82;thumb.rotation.x=-.22;
+ const palm=mesh(new THREE.SphereGeometry(.105,14,11),skin,torchRig,0,-.12,.12);palm.scale.set(.88,1.02,.68);
+ // Dedos más finos y escalonados: se curvan alrededor del mango en vez de parecer cuatro barras rígidas.
+ for(let i=0;i<4;i++){
+  const x=-.075+i*.05,y=-.115-i*.009;
+  const finger=mesh(new THREE.CapsuleGeometry(.021,.088,5,8),skin,torchRig,x,y,.188);
+  finger.rotation.z=-.22+i*.105;finger.rotation.x=.24;
+  mesh(new THREE.SphereGeometry(.021,8,7),skin,torchRig,x-.006,y-.047,.205);
+ }
+ const thumb=mesh(new THREE.CapsuleGeometry(.026,.10,5,8),skin,torchRig,.105,-.19,.135);
+ thumb.rotation.z=.9;thumb.rotation.x=-.18;
  // Llama en capas: núcleo claro, cuerpo ámbar y borde rojizo animado.
  const outer=new THREE.Mesh(new THREE.ConeGeometry(.095,.34,10),new THREE.MeshBasicMaterial({color:0xff6a1a,transparent:true,opacity:.94,depthWrite:false}));outer.position.set(0,.62,0);outer.name='flame';torchRig.add(outer);
  const inner=new THREE.Mesh(new THREE.ConeGeometry(.052,.25,9),new THREE.MeshBasicMaterial({color:0xffe18a,transparent:true,opacity:.98,depthWrite:false}));inner.position.set(0,.60,.012);inner.name='flame';torchRig.add(inner);
  const core=new THREE.Mesh(new THREE.SphereGeometry(.036,9,7),new THREE.MeshBasicMaterial({color:0xfff6c8,transparent:true,opacity:.95,depthWrite:false}));core.position.set(0,.52,.012);core.scale.set(.72,1.5,.72);core.name='flame';torchRig.add(core);
  const glow=new THREE.Mesh(new THREE.SphereGeometry(.18,10,8),new THREE.MeshBasicMaterial({color:0xff8a32,transparent:true,opacity:.12,depthWrite:false}));glow.position.set(0,.58,0);glow.scale.set(.8,1.45,.8);glow.name='flame';torchRig.add(glow);
- scene.add(torchRig); torchRig.visible=false;
+ torchRig.scale.setScalar(.9); scene.add(torchRig); torchRig.visible=false;
 }
 const slot=$('hotbar').children[1]; slot.outerHTML='<button class="slot" id="torchSlot" aria-label="Antorcha, tecla 2"><span class="key">2</span><span class="glyph" style="font-size:22px">🔥</span><span class="itemName">Antorcha</span></button>';
 function toggleTorch(){ if(!on)return; const i=hands.indexOf('torch'); if(i>=0)hands[i]=null; else { const free=hands.indexOf(null); if(free>=0)hands[free]='torch'; } syncHands(); sound.note(520,{level:.1,last:.3}); }
@@ -1028,7 +1079,7 @@ function handsView(cam){
  const i=hands.indexOf('torch'); torchRig.visible=on&&i>=0&&!diving;
  if(!torchRig.visible){if(torchLight)torchLight.intensity=0;return;}
  const up=torchRaise>0?.22:0;
- torchRig.position.set((i?-1:1)*.55,-.5+up+Math.sin(man.bob)*.03,-1.2).applyQuaternion(cam.quaternion).add(cam.position);
+ torchRig.position.set((i?-1:1)*.5,-.55+up+Math.sin(man.bob)*.025,-1.42).applyQuaternion(cam.quaternion).add(cam.position);
  torchRig.quaternion.copy(cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-.1,.035,.13,'XYZ')));
  const flicker=.92+Math.sin(time*23)*.045+Math.sin(time*37)*.025;
  for(const f of torchRig.children)if(f.name==='flame'){f.scale.set(1,.88+Math.sin(time*19+(f.id%3))*.12,1);if(f.material?.transparent)f.material.opacity=f===torchRig.children[torchRig.children.length-1] ? .12 : .94;}
