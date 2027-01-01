@@ -25,9 +25,22 @@ const mesh=(g,m,p,x=0,y=0,z=0)=>{if(m?.aoMap&&g.attributes?.uv&&!g.attributes.uv
 
 // Océano PBR: micro-ondas en normal map, reflejos del entorno y variación de rugosidad.
 const seaNormal=`{ vec2 p=vWP.xz; vec2 g=vec2(0.); for(int i=0;i<4;i++){ float f=.11*pow(2.1,float(i)); float a=float(i)*2.4; vec2 d=vec2(cos(a),sin(a)); float fade=smoothstep(1.,.25,length(fwidth(p))*f); g+=d*cos(dot(p,d)*f+uTime*(1.+float(i)*.5)+vnoise(p*f*.3)*3.)*.09*fade; } vec3 waveN=(viewMatrix*vec4(normalize(vec3(-g.x,1.,-g.y)),0.)).xyz; vec3 upN=(viewMatrix*vec4(vec3(0.,1.,0.),0.)).xyz; normal=normalize(normal+waveN-upN); }`;
-const sea=mesh(new THREE.PlaneGeometry(16000,16000).rotateX(-Math.PI/2),pbrMat([.012,.085,.11],'water',{physical:true,roughness:.18,metalness:.035,clearcoat:.38,clearcoatRoughness:.13,normalStrength:.48,side:THREE.DoubleSide}, {normal:seaNormal}),scene);
+// Malla del mar: densa cerca del jugador y muy amplia hacia el horizonte
+function seaGeometry(){const g=new THREE.PlaneGeometry(2,2,150,150).rotateX(-Math.PI/2),p=g.attributes.position,far=u=>8000*(.045*u+.955*u**5);
+ for(let i=0;i<p.count;i++)p.setXYZ(i,far(p.getX(i)),0,far(p.getZ(i)));return g;}
+const sea=mesh(seaGeometry(),pbrMat([.012,.085,.11],'water',{physical:true,roughness:.18,metalness:.035,clearcoat:.38,clearcoatRoughness:.13,normalStrength:.48,side:THREE.DoubleSide}, {normal:seaNormal}),scene);
 sea.castShadow=false;
-const wave=(x,z,t)=>{const a=reducedMotion?.035:1;return (Math.sin(x*.12+t*1.4)*.18+Math.sin(z*.17+t*1.1)*.14)*a;};
+// Oleaje: [dirección x, dirección z, frecuencia, velocidad, altura]
+const SWELL=[[.94,.34,.11,1.1,.48],[-.4,.92,.17,1.4,.27],[.7,-.71,.23,1.8,.13]];
+const wave=(x,z,t)=>{let y=0;for(const [dx,dz,f,v,a] of SWELL)y+=Math.sin((x*dx+z*dz)*f+t*v)*a;return y*(reducedMotion?.035:1);};
+// El barco sigue la pendiente del agua bajo su casco, con suavizado
+function floatShip(o,h,t,dt){
+ const q=o.position,fx=Math.sin(h),fz=Math.cos(h),w=(f,r)=>wave(q.x+fx*f+fz*r,q.z+fz*f-fx*r,t);
+ const bow=w(9,0),stern=w(-9,0),right=w(0,4.5),left=w(0,-4.5),k=Math.min(1,dt*3),u=o.userData;
+ u.pitch=(u.pitch||0)+(-Math.atan((bow-stern)/18)*.8-(u.pitch||0))*k;
+ u.roll=(u.roll||0)+(Math.atan((right-left)/9)*.6-(u.roll||0))*k;
+ q.y+=((bow+stern+right+left)/4-q.y)*k; o.rotation.set(u.pitch,h,u.roll,'YXZ');
+}
 
 // Barcos con mapas de albedo, normales, rugosidad y AO reales.
 const tex=(c,color,o={},vertex='vO=position;')=>mat(c,{vars:'varying vec3 vO;',vertex,color},o);
@@ -624,8 +637,17 @@ function collide(q){ for(const s of isles){ const dx=q.x-s.x, dz=q.z-s.z, d=Math
 const move=(s,v,dt)=>{ s.o.position.x+=Math.sin(s.h)*v*dt; s.o.position.z+=Math.cos(s.h)*v*dt; };
 
 let time=0;
+function moveSea(cx,cz){
+ const g=sea.geometry,p=g.attributes.position,n=g.attributes.normal,calm=reducedMotion?.035:1;
+ sea.position.set(Math.round(cx/4.8)*4.8,0,Math.round(cz/4.8)*4.8); sea.frustumCulled=false;
+ for(let i=0;i<p.count;i++){const lx=p.getX(i),lz=p.getZ(i),x=lx+sea.position.x,z=lz+sea.position.z;
+  const fade=clamp((260-Math.max(Math.abs(lx),Math.abs(lz)))/110,0,1)*calm;let y=0,sx=0,sz=0;
+  if(fade)for(const [dx,dz,f,v,a] of SWELL){const ph=(x*dx+z*dz)*f+time*v,c=Math.cos(ph)*a*f;y+=Math.sin(ph)*a;sx+=c*dx;sz+=c*dz;}
+  const nx=-sx*fade,nz=-sz*fade,l=Math.hypot(nx,1,nz);p.setY(i,y*fade);n.setXYZ(i,nx/l,1/l,nz/l);}
+ p.needsUpdate=n.needsUpdate=true;
+}
 function step(dt){ time+=dt; updateWorldChunks();
- for(const s of [me,...foes]){if(s.sinking)continue;const q=s.o.position;q.y=wave(q.x,q.z,time);s.o.rotation.set(Math.sin(time*1.3+q.x)*.03,s.h,Math.sin(time*1.1+q.z)*.05,'YXZ');}
+ for(const s of [me,...foes]){if(s.sinking)continue;floatShip(s.o,s.h,time,dt);}
  if(!on||paused)return;
  hudClock-=dt;if(hudClock<=0){hudClock=.2;hud();}if(noticeTimer>0){noticeTimer-=dt;if(noticeTimer<=0)$('hint').classList.remove('show');}
  const k=(...a)=>a.some(c=>keys.has(c))?1:0,x=axisX(k),y=axisY(k);
@@ -654,7 +676,7 @@ function step(dt){ time+=dt; updateWorldChunks();
 }
 
 function frame(dt){ if(paused)return; for(const k of chests){ k.rotation.y+=dt*(reducedMotion?.18:1); k.position.y=.6+wave(k.position.x,k.position.z,time); }
- const seaCenter=away()?sw:p;sea.position.set(seaCenter.x,0,seaCenter.z);if(boardedEnemy&&foes.includes(boardedEnemy)){boardedEnemy.o.updateMatrixWorld();sw.copy(boardedEnemy.o.localToWorld(boardedLocal.clone()));}
+ const seaCenter=away()?sw:p;moveSea(seaCenter.x,seaCenter.z);if(boardedEnemy&&foes.includes(boardedEnemy)){boardedEnemy.o.updateMatrixWorld();sw.copy(boardedEnemy.o.localToWorld(boardedLocal.clone()));}
  me.o.updateMatrixWorld();const cam=world.camera;cam.position.set(man.x,3.0+(man.helm?0:Math.sin(man.bob)*.025)+hop,man.z);me.o.localToWorld(cam.position);if(away())cam.position.copy(sw);
  if(away())cam.quaternion.identity();else cam.quaternion.copy(me.o.quaternion);cam.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(man.pitch,Math.PI+man.yaw,0,'YXZ')));
  swordDrawAmount=damp(swordDrawAmount,swordEquipped?1:0,13,dt);
@@ -735,7 +757,7 @@ function netApply(){
  if(m.away){ if(a.parent!==scene)scene.add(a); a.scale.setScalar(2.3); a.position.set(m.away[0],m.away[1]-3,m.away[2]); a.rotation.y=m.yaw+0; }
  else{
   let deck=me.o;
-  if(!coop){ if(!NET.other)NET.other=ship([.2,.45,.7]); deck=NET.other; const o=NET.other.position;o.x+=(m.x-o.x)*.25;o.z+=(m.z-o.z)*.25;o.y=wave(o.x,o.z,time);NET.other.rotation.set(0,m.h,0); }
+  if(!coop){ if(!NET.other)NET.other=ship([.2,.45,.7]); deck=NET.other; const o=NET.other.position;o.x+=(m.x-o.x)*.25;o.z+=(m.z-o.z)*.25;floatShip(NET.other,m.h,time,.016); }
   if(a.parent!==deck)deck.add(a); a.scale.setScalar(1); a.position.set(m.man[0],1.78,m.man[1]); a.rotation.y=m.yaw;
  }
  if(l.host)return;
