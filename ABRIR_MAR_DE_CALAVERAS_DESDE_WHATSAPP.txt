@@ -1,0 +1,23 @@
+MAR DE CALAVERAS — CÓMO ABRIRLO DESDE WHATSAPP (ANDROID)
+
+IMPORTANTE: WhatsApp puede mostrar archivos HTML en una vista previa que no ejecuta JavaScript. Esa vista previa NO puede ejecutar el juego 3D. El archivo no debe abrirse dentro del visor de WhatsApp.
+
+MÉTODO RECOMENDADO (SAMSUNG / ANDROID)
+1. En WhatsApp, descarga el archivo HTML o el ZIP.
+2. Si descargaste el ZIP: abre “Mis archivos” > Descargas, toca el ZIP y elige “Extraer”.
+3. Abre “Mis archivos” y localiza “Mar_de_Calaveras_vista_previa_Android.html”. Si vino como documento de WhatsApp, revisa Almacenamiento interno > Android > media > com.whatsapp > WhatsApp > Media > WhatsApp Documents.
+4. Mantén pulsado el archivo HTML y elige Más > Abrir con (o Compartir > Chrome, según la versión de Android).
+5. Selecciona Google Chrome. No elijas un editor de texto ni el visor de documentos de WhatsApp.
+6. Mantén conexión a internet: el juego descarga Three.js 0.170.0 desde jsDelivr.
+
+SI CHROME NO APARECE
+- Abre Chrome primero.
+- Vuelve a “Mis archivos”, selecciona el HTML y usa Compartir > Chrome.
+- No cambies el nombre ni la extensión .html.
+
+QUÉ DEBERÍAS VER
+- Si aparece esta instrucción dentro de la página, significa que se abrió en una vista previa que no ejecuta módulos JavaScript; vuelve a abrir el archivo con Chrome.
+- Si Chrome muestra “No se pudo iniciar” o un error de conexión, toma una captura completa. El juego necesita poder descargar Three.js.
+
+NOTA
+El archivo HTML ya incluye el motor y todas las texturas PBR. No necesita carpetas de texturas aparte, pero sí internet para cargar Three.js.

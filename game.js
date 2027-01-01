@@ -1,0 +1,696 @@
+// Mar de Calaveras. Motor: engine.js de Enrique Rocha (MIT).
+import { THREE, createWorld, createSound, createParticles, clamp, damp, angle } from './engine.js';
+import { PBR_TEXTURES } from './pbr-textures.js';
+const $=id=>document.getElementById(id), canvas=$('view');
+const world=createWorld(canvas,{palette:'dusk'}), {scene}=world;
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const mat=(c,x={},o={})=>world.material(new THREE.MeshStandardMaterial({color:new THREE.Color(...c),roughness:.8,...o}),x);
+// Texturas PBR locales y tileables. BaseColor usa sRGB; normal/roughness/AO permanecen lineales.
+const PBR_REPEAT={wood:[2.2,1.6],stone:[2.4,2.4],sand:[2.8,2.8],cloth:[1.15,1.15],water:[110,110],leather:[2.8,2.8],metal:[2.4,2.4]};
+const pbrMaps={};
+for(const [set,maps] of Object.entries(PBR_TEXTURES)){
+ const repeat=PBR_REPEAT[set]||[1,1], load=(slot)=>{if(!maps[slot])return null;const t=world.texture(maps[slot],{repeat:true,sharp:4});t.repeat.set(repeat[0],repeat[1]);t.colorSpace=slot==='base'?THREE.SRGBColorSpace:THREE.NoColorSpace;return t;};
+ pbrMaps[set]={map:load('base'),normalMap:load('normal'),roughnessMap:load('roughness'),aoMap:load('ao'),metalnessMap:load('metalness')};
+}
+function pbrMat(c,set,params={},shader={}){
+ const {normalStrength=.72,aoIntensity=.72,physical=false,...options}=params, maps=pbrMaps[set]||{};
+ const Material=physical?THREE.MeshPhysicalMaterial:THREE.MeshStandardMaterial;
+ const m=new Material({color:new THREE.Color(...c),roughness:.86,metalness:0,...options,
+   map:maps.map||null,normalMap:maps.normalMap||null,roughnessMap:maps.roughnessMap||null,aoMap:maps.aoMap||null,metalnessMap:maps.metalnessMap||null,
+   normalScale:new THREE.Vector2(normalStrength,normalStrength),aoMapIntensity:aoIntensity,envMapIntensity:physical?1.0:.72});
+ return world.material(m,shader);
+}
+const pbrTex=(c,set,color='',o={},vertex='vO=position;')=>pbrMat(c,set,o,{vars:'varying vec3 vO;',vertex,color});
+const mesh=(g,m,p,x=0,y=0,z=0)=>{if(m?.aoMap&&g.attributes?.uv&&!g.attributes.uv2)g.setAttribute('uv2',g.attributes.uv.clone());const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;p.add(o);return o};
+
+// Océano PBR: micro-ondas en normal map, reflejos del entorno y variación de rugosidad.
+const seaNormal=`{ vec2 p=vWP.xz; vec2 g=vec2(0.); for(int i=0;i<4;i++){ float f=.11*pow(2.1,float(i)); float a=float(i)*2.4; vec2 d=vec2(cos(a),sin(a)); float fade=smoothstep(1.,.25,length(fwidth(p))*f); g+=d*cos(dot(p,d)*f+uTime*(1.+float(i)*.5)+vnoise(p*f*.3)*3.)*.09*fade; } vec3 waveN=(viewMatrix*vec4(normalize(vec3(-g.x,1.,-g.y)),0.)).xyz; vec3 upN=(viewMatrix*vec4(vec3(0.,1.,0.),0.)).xyz; normal=normalize(normal+waveN-upN); }`;
+const sea=mesh(new THREE.PlaneGeometry(16000,16000).rotateX(-Math.PI/2),pbrMat([.012,.085,.11],'water',{physical:true,roughness:.18,metalness:.035,clearcoat:.38,clearcoatRoughness:.13,normalStrength:.48,side:THREE.DoubleSide}, {normal:seaNormal}),scene);
+sea.castShadow=false;
+const wave=(x,z,t)=>{const a=reducedMotion?.035:1;return (Math.sin(x*.12+t*1.4)*.18+Math.sin(z*.17+t*1.1)*.14)*a;};
+
+// Barcos con mapas de albedo, normales, rugosidad y AO reales.
+const tex=(c,color,o={},vertex='vO=position;')=>mat(c,{vars:'varying vec3 vO;',vertex,color},o);
+const wood=pbrMat([.78,.57,.37],'wood',{roughness:.82,normalStrength:.78}),
+      deck=pbrMat([.96,.82,.61],'wood',{roughness:.78,normalStrength:.82}),
+      hull=pbrMat([.64,.29,.17],'wood',{roughness:.74,normalStrength:.9}),
+      iron=pbrMat([.12,.15,.17],'metal',{metalness:.88,roughness:.42,normalStrength:.36,aoIntensity:.5}), gold=pbrMat([.9,.57,.2],'metal',{metalness:.86,roughness:.31,normalStrength:.24,aoIntensity:.5});
+function ship(sailColor){
+ const s=new THREE.Group(), sm=pbrMat(sailColor,'cloth',{side:THREE.DoubleSide,roughness:.93,normalStrength:.42,aoIntensity:.45},{vars:'varying vec3 vO;',vertex:'vO=position; transformed.z+=sin(uTime*1.25+position.x*1.7+position.y*.45)*.16*max(position.y+.2,0.);',color:'{ vec2 q=vO.xy; float seam=smoothstep(.0,.05,abs(fract(q.x*1.6)-.5)); diffuseColor.rgb*=(.86+.18*seam)*(.96+.06*vnoise(q*45.)); }'});
+ const sh=new THREE.Shape(); sh.moveTo(-1.6,-3.6); sh.lineTo(1.6,-3.6); sh.quadraticCurveTo(2.2,1,0,5); sh.quadraticCurveTo(-2.2,1,-1.6,-3.6);
+ mesh(new THREE.ExtrudeGeometry(sh,{depth:1.4,bevelThickness:.4,bevelSize:.25}).rotateX(Math.PI/2),hull,s,0,1.3,0);
+ mesh(new THREE.BoxGeometry(2.8,.1,5.4),deck,s,0,1.75,-.6); const rail=(x1,z1,x2,z2)=>{const l=Math.hypot(x2-x1,z2-z1), r=mesh(new THREE.BoxGeometry(.14,.12,l),wood,s,(x1+x2)/2,2.45,(z1+z2)/2); r.rotation.y=Math.atan2(x2-x1,z2-z1); for(let k=0;k<=4;k++)mesh(new THREE.BoxGeometry(.1,.7,.1),wood,s,x1+(x2-x1)*k/4,2.1,z1+(z2-z1)*k/4)};
+ for(const k of [-1,1]){ rail(1.75*k,-3.5,1.75*k,1); rail(1.75*k,1,0,4.7); } rail(-1.75,-3.5,1.75,-3.5);
+ for(const [z,h] of [[1.4,8],[-1.4,6.6]]){ mesh(new THREE.CylinderGeometry(.11,.16,h),wood,s,0,1.7+h/2,z);
+  for(const [y,w] of [[h*.55,4.4],[h*.88,3]]){ const g=new THREE.PlaneGeometry(w,h*.3,12,4), p=g.attributes.position; for(let i=0;i<p.count;i++)p.setZ(i,Math.cos(p.getX(i)/w*Math.PI)*.7); g.computeVertexNormals(); mesh(g,sm,s,0,1.7+y,z+.1); } }
+ mesh(new THREE.BoxGeometry(1.4,.8,.05),iron,s,0,10.2,1.4);
+ for(const x of [-1.7,1.7]) for(const z of [-1.6,0,1.6]) mesh(new THREE.CylinderGeometry(.18,.22,.9).rotateZ(Math.PI/2),iron,s,x,1.7,z);
+ // Cañones laterales: silueta legible y detalles de bronce.
+ for(const side of [-1,1]) for(const z of [-1.8,.35]){
+  mesh(new THREE.BoxGeometry(.72,.13,.48),wood,s,side*1.25,1.95,z);
+  const barrel=mesh(new THREE.CylinderGeometry(.105,.16,.78,12),iron,s,side*1.48,2.12,z); barrel.rotation.z=Math.PI/2;
+  const muzzle=mesh(new THREE.TorusGeometry(.13,.025,6,12),gold,s,side*1.88,2.12,z); muzzle.rotation.y=Math.PI/2;
+ }
+ // Jarcia visible entre mástiles, cubierta y bordas.
+ const rope=(a,b,r=.018)=>{const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(...a),new THREE.Vector3((a[0]+b[0])/2,(a[1]+b[1])/2-.12,(a[2]+b[2])/2),new THREE.Vector3(...b)]);mesh(new THREE.TubeGeometry(curve,8,r,5,false),wood,s);};
+ rope([-1.7,1.9,-3.1],[0,9.9,-1.4]); rope([1.7,1.9,-3.1],[0,9.9,-1.4]);
+ rope([-1.7,1.9,1.4],[0,11.5,1.4]); rope([1.7,1.9,1.4],[0,11.5,1.4]);
+ // Cofre de cubierta, cabos enrollados y faroles de popa.
+ const crate=mesh(new THREE.BoxGeometry(.7,.55,.7),wood,s,-.72,2.08,-2.75); crate.rotation.y=.25;
+ const ropeCoil=mesh(new THREE.TorusGeometry(.28,.055,7,20),gold,s,.72,2.1,-2.75); ropeCoil.rotation.x=Math.PI/2;
+ const lamp=mat([.95,.42,.12],{},{emissive:new THREE.Color(1,.22,.045),emissiveIntensity:2.4});
+ for(const side of [-1,1]){const stem=mesh(new THREE.BoxGeometry(.06,.52,.06),iron,s,side*1.25,2.65,-3.2);const light=mesh(new THREE.SphereGeometry(.13,10,8),lamp,s,side*1.25,2.88,-3.2);}
+ // Pequeña bandera pirata en el mástil de proa.
+ const flagG=new THREE.BufferGeometry(); flagG.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,1.25,-.12,.04,.05,-.72,0],3)); flagG.computeVertexNormals();
+ const flagMaterial=mat([.42,.035,.035],{},{side:THREE.DoubleSide});mesh(flagG,flagMaterial,s,.05,10.2,1.4);s.userData.sailMaterial=sm;s.userData.flagMaterial=flagMaterial;
+ // Combina las piezas estáticas por material: el barco conserva detalle, pero usa pocas llamadas de dibujo.
+ const batches=new Map(); s.updateMatrixWorld(true);
+ for(const part of [...s.children])if(part.isMesh){let g=part.geometry.clone();if(g.index)g=g.toNonIndexed();g.applyMatrix4(part.matrix);let list=batches.get(part.material);if(!list)batches.set(part.material,list=[]);list.push(g);s.remove(part);}
+ for(const [material,parts] of batches){const attrs=['position','normal'];if(parts.every(g=>g.getAttribute('uv')))attrs.push('uv');const merged=new THREE.BufferGeometry();for(const name of attrs){const size=parts.reduce((n,g)=>n+g.getAttribute(name).count*g.getAttribute(name).itemSize,0),item=parts[0].getAttribute(name).itemSize,array=new Float32Array(size);let at=0;for(const g of parts){const a=g.getAttribute(name);array.set(a.array,at);at+=a.array.length;}merged.setAttribute(name,new THREE.BufferAttribute(array,item));}if(material.aoMap&&merged.attributes.uv)merged.setAttribute('uv2',merged.attributes.uv.clone());merged.computeBoundingSphere();const combined=new THREE.Mesh(merged,material);combined.castShadow=combined.receiveShadow=true;s.add(combined);}
+ s.scale.setScalar(1.6); scene.add(s); return s;
+}
+// Tripulación enemiga: personajes low-poly individuales (capitán + 1 o 2 marineros).
+const skinMat=mat([.56,.31,.19]), shirtMat=pbrMat([.12,.22,.34],'cloth',{roughness:.94,normalStrength:.32,aoIntensity:.45}), redCoat=pbrMat([.38,.045,.035],'cloth',{roughness:.94,normalStrength:.34,aoIntensity:.48}),
+      trouserMat=pbrMat([.09,.1,.13],'cloth',{roughness:.96,normalStrength:.3,aoIntensity:.42}), bootMat=pbrMat([.18,.075,.035],'leather',{roughness:.86,normalStrength:.46,aoIntensity:.65}), hatMat=pbrMat([.055,.045,.04],'cloth',{roughness:.97,normalStrength:.28,aoIntensity:.4}),
+      scarfMat=pbrMat([.66,.12,.055],'cloth',{roughness:.94,normalStrength:.32,aoIntensity:.4}), eyeMat=mat([.018,.014,.012]), steelMat=pbrMat([.58,.68,.72],'metal',{metalness:.9,roughness:.32,normalStrength:.3,aoIntensity:.45});
+function mergeCharacterParts(group){
+ group.updateMatrixWorld(true);const batches=new Map();
+ for(const part of [...group.children])if(part.isMesh){let g=part.geometry.clone();if(g.index)g=g.toNonIndexed();g.applyMatrix4(part.matrix);let list=batches.get(part.material);if(!list)batches.set(part.material,list=[]);list.push(g);group.remove(part);}
+ for(const [material,parts] of batches){
+  const merged=new THREE.BufferGeometry(),attrs=['position','normal'];
+  if(parts.every(g=>g.getAttribute('uv')))attrs.push('uv');
+  for(const name of attrs){const total=parts.reduce((n,g)=>n+g.getAttribute(name).array.length,0),array=new Float32Array(total);let at=0;for(const g of parts){const a=g.getAttribute(name);array.set(a.array,at);at+=a.array.length;}merged.setAttribute(name,new THREE.BufferAttribute(array,parts[0].getAttribute(name).itemSize));}
+  if(material.aoMap&&merged.attributes.uv)merged.setAttribute('uv2',merged.attributes.uv.clone());
+  merged.computeBoundingSphere();const combined=new THREE.Mesh(merged,material);combined.castShadow=true;combined.receiveShadow=true;group.add(combined);
+ }
+}
+function pirateModel(role='crew',coat=[.12,.22,.34]){
+ const root=new THREE.Group(), coatMaterial=role==='captain'?redCoat:pbrMat(coat,'cloth',{roughness:.94,normalStrength:.32,aoIntensity:.45}), arms=[],legs=[];
+ const torso=mesh(new THREE.CylinderGeometry(.22,.3,.68,7),coatMaterial,root,0,.78,0); torso.rotation.z=-.04;
+ for(const side of [-1,1]){
+  const legRig=new THREE.Group();legRig.position.set(side*.115,.43,0);root.add(legRig);legs.push(legRig);
+  const leg=mesh(new THREE.CylinderGeometry(.085,.11,.42,6),trouserMat,legRig,0,-.2,0);
+  mesh(new THREE.BoxGeometry(.2,.12,.3),bootMat,legRig,0,-.39,.06);
+  const arm=new THREE.Group(); arm.position.set(side*.28,1.02,0); root.add(arm); arms.push(arm);
+  const limb=mesh(new THREE.CylinderGeometry(.075,.095,.48,6),coatMaterial,arm,0,-.19,0); limb.rotation.z=side*-.17;
+  mesh(new THREE.SphereGeometry(.085,7,6),skinMat,arm,0,-.42,.015);
+ }
+ mesh(new THREE.SphereGeometry(.205,9,7),skinMat,root,0,1.34,0);
+ mesh(new THREE.SphereGeometry(.21,8,6),hatMat,root,0,1.5,0).scale.set(1.3,.28,1.2);
+ const hat=mesh(new THREE.ConeGeometry(.2,.22,3),hatMat,root,0,1.65,0);hat.rotation.y=.35;
+ mesh(new THREE.BoxGeometry(.16,.055,.025),eyeMat,root,0,1.36,.19);
+ mesh(new THREE.BoxGeometry(.3,.09,.24),scarfMat,root,0,1.05,.02);
+ // Cutlass sheathed at the belt; each sailor keeps his own visible model.
+ const sheath=mesh(new THREE.BoxGeometry(.055,.38,.06),bootMat,root,.22,.62,-.12); sheath.rotation.z=-.45;
+ const blade=mesh(new THREE.BoxGeometry(.035,.48,.025),steelMat,root,.34,.68,-.12); blade.rotation.z=-.45;
+ const guard=mesh(new THREE.BoxGeometry(.18,.045,.055),gold,root,.31,.46,-.12);guard.rotation.z=-.45;
+ arms.forEach(mergeCharacterParts);legs.forEach(mergeCharacterParts);mergeCharacterParts(root);
+ root.userData.role=role;root.userData.hp=role==='captain'?80:55;root.userData.arms=arms;root.userData.legs=legs;root.userData.phase=R(0,6.28);
+ root.userData.animate=(t,walking=false)=>{const p=t*2.7+root.userData.phase;root.position.y=(root.userData.baseY||0)+Math.sin(t*2.1+root.userData.phase)*.035;arms[0].rotation.z=.08+Math.sin(p+(walking?0:1))*(walking?.34:.09);arms[1].rotation.z=-.08-Math.sin(p+1.4)*(walking?.34:.09);legs[0].rotation.x=Math.sin(p)*(walking?.48:.055);legs[1].rotation.x=-Math.sin(p)*(walking?.48:.055);if(walking){root.position.x=(root.userData.baseX||root.position.x)+Math.sin(t*.9+root.userData.phase)*.14;root.position.z=(root.userData.baseZ||root.position.z)+Math.cos(t*.9+root.userData.phase)*.12;}};
+ return root;
+}
+function addEnemyCrew(f){
+ const captain=pirateModel('captain');captain.position.set(0,1.78,-2.65);captain.userData.baseY=1.78;captain.userData.baseX=captain.position.x;captain.userData.baseZ=captain.position.z;f.o.add(captain);f.crew.push(captain);f.captain=captain;
+ const count=1+Math.floor(Math.random()*2);
+ for(let i=0;i<count;i++){const sailor=pirateModel('crew',i? [.12,.2,.16]:[.16,.19,.25]);sailor.position.set(i===0?-.92:.92,1.78,.15+(i*.8));sailor.userData.baseY=1.78;sailor.userData.baseX=sailor.position.x;sailor.userData.baseZ=sailor.position.z;f.o.add(sailor);f.crew.push(sailor);}
+}
+const me={o:ship([.75,.62,.42]),h:Math.PI,v:0}, p=me.o.position;
+const playerHullMat=hull.clone();me.o.traverse(o=>{if(o.isMesh&&o.material===hull)o.material=playerHullMat;});
+
+const wheel=new THREE.Group(); wheel.position.set(0,2.45,-2.1); me.o.add(wheel); mesh(new THREE.TorusGeometry(.42,.05,8,24),wood,wheel);
+for(let i=0;i<4;i++) mesh(new THREE.BoxGeometry(1.05,.05,.05),wood,wheel).rotation.z=i*Math.PI/4;
+mesh(new THREE.BoxGeometry(.15,.7,.15),wood,me.o,0,2.1,-2);
+const man={x:0,z:-3,yaw:0,pitch:-.08,helm:false,bob:0}, keys=new Set();
+me.crew=[]; let crewRole=0, shipStyle=0;
+const touchMove={x:0,y:0};
+const axisX=k=>clamp(k('KeyD','ArrowRight')-k('KeyA','ArrowLeft')+touchMove.x,-1,1);
+const axisY=k=>clamp(k('KeyW','ArrowUp')-k('KeyS','ArrowDown')+touchMove.y,-1,1);
+let swordEquipped=false,swordCooldown=0,swordSwing=0,swordDrawAmount=0,boardedEnemy=null,boardedLocal=new THREE.Vector3();
+addEventListener('keydown',e=>{ if(/^(Arrow|Space)/.test(e.code))e.preventDefault(); keys.add(e.code); if(!e.repeat)act(e.code); });
+addEventListener('keyup',e=>keys.delete(e.code)); addEventListener('blur',()=>keys.clear());
+function act(c){ if(c==='KeyJ')jump(); if(c==='KeyE')use(); if(c==='KeyR')upgrade(); if(c==='KeyP')togglePause(); if(c==='Digit1'||c==='Numpad1')toggleSword(); if(c==='KeyF')attackSword(); if(c==='KeyM')missionAction(); if(c==='KeyH')hireCrew(); if(c==='KeyG')assignCrew(); if(c==='KeyC')customizeShip(); }
+let noticeTimer=0;
+function setNotice(message,seconds=2.2){const el=$('hint');el.textContent=message;noticeTimer=Math.max(noticeTimer,seconds);el.classList.add('show');}
+const nearHelm=()=>Math.hypot(man.x,man.z+2.7)<1.1;
+function use(){
+ if(!on)return;
+ if(diving){const cave=seaCaves.find(c=>!c.found&&c.position.distanceTo(sw)<5.5);if(cave){cave.found=true;cave.group.visible=false;discoveredCaves.add(cave.id);saveWorldProgress();if(cave.cache)cave.cache.visible=false;deepCachesFound++;loot+=5;o2=Math.min(40,o2+12);sound.note(880,{level:.25,last:.6});setNotice('¡Cueva submarina descubierta! +5 botín y oxígeno.',3);hud();}else setNotice('Busca los cristales azules dentro de las cuevas.',1.8);return;}
+ if(land){const altar=relics.find(r=>!r.found&&Math.hypot(sw.x-r.position.x,sw.z-r.position.z)<4.2);if(altar){altar.found=true;altar.group.visible=false;relicsFound++;loot+=4;hp=Math.min(100,hp+10);sound.note(1046,{level:.24,last:.7});setNotice('¡Reliquia antigua descubierta! +4 de botín',3.2);hud();}else setNotice('Explora las ruinas y busca un altar brillante.',1.8);return;}
+ if(away())return;
+ if(man.helm)man.helm=false; else if(nearHelm()){ man.helm=true; man.x=0; man.z=-2.8; man.yaw=0; }
+ }
+canvas.style.touchAction='none';
+const full=()=>{ const d=document, el=d.documentElement; try{ (d.fullscreenElement?d.exitFullscreen():el.requestFullscreen?el.requestFullscreen():el.webkitRequestFullscreen?.())?.catch?.(()=>{}) }catch{} }; $('full').onclick=full;$('swordSlot').addEventListener('click',toggleSword);
+const look=(dx,dy)=>{ man.yaw-=dx*.004; man.pitch=clamp(man.pitch-dy*.004,-1.2,1.2); };
+let drag=null;
+canvas.addEventListener('pointerdown',e=>{ drag=[e.pointerId,e.clientX,e.clientY]; if(e.pointerType==='mouse'){ try{canvas.requestPointerLock()?.catch?.(()=>{})}catch{} } });
+addEventListener('pointerup',e=>{ if(drag&&drag[0]===e.pointerId)drag=null; });
+addEventListener('pointermove',e=>{ if(document.pointerLockElement===canvas) look(e.movementX,e.movementY); else if(drag&&drag[0]===e.pointerId){ look((e.clientX-drag[1])*1.8,(e.clientY-drag[2])*1.8); drag[1]=e.clientX; drag[2]=e.clientY; } });
+for(const b of document.querySelectorAll('[data-k]')){ const k=b.dataset.k; b.onpointerdown=e=>{e.preventDefault();keys.add(k);act(k);}; b.onpointerup=b.onpointercancel=b.onpointerleave=()=>keys.delete(k); }
+// Joystick analógico para Android: ocho direcciones y magnitud gradual.
+const stick=$('joystick'), stickKnob=$('joystickKnob');let stickPointer=null;
+function moveStick(e){if(stickPointer!==e.pointerId)return;const r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,rad=r.width*.36;let dx=e.clientX-cx,dy=e.clientY-cy,d=Math.hypot(dx,dy)||1;if(d>rad){dx=dx/d*rad;dy=dy/d*rad;d=rad;}const raw=Math.min(1,d/rad),dead=.12,mag=raw<=dead?0:(raw-dead)/(1-dead);touchMove.x=dx/rad*mag;touchMove.y=-dy/rad*mag;stickKnob.style.transform=`translate(${dx}px,${dy}px)`;}
+if(stick){stick.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();stickPointer=e.pointerId;stick.setPointerCapture?.(e.pointerId);moveStick(e);});stick.addEventListener('pointermove',e=>{if(stickPointer===e.pointerId){e.preventDefault();moveStick(e);}});const release=e=>{if(stickPointer===e.pointerId){stickPointer=null;touchMove.x=touchMove.y=0;stickKnob.style.transform='translate(0,0)';}};stick.addEventListener('pointerup',release);stick.addEventListener('pointercancel',release);stick.addEventListener('lostpointercapture',()=>{stickPointer=null;touchMove.x=touchMove.y=0;stickKnob.style.transform='translate(0,0)';});}
+
+// islas y cofres
+const R=(a,b)=>a+Math.random()*(b-a), sand=pbrTex([.82,.72,.57],'sand',`{ vec2 q=vWP.xz; float big=fbm(q*.18), fine=vnoise(q*9.), rip=sin(q.x*3.+q.y*1.2+fbm(q*.6)*7.); diffuseColor.rgb*=.86+.16*big+.10*(fine-.5)+.04*rip; diffuseColor.rgb*=1.-.35*smoothstep(.65,.05,vWP.y)*step(-3.,vWP.y); float grass=smoothstep(.9,1.7,vWP.y+fbm(q*.5)*1.4-.7); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.045,.14,.025)*(.5+1.1*vnoise(q*4.)),grass); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.72,.55),step(.93,vnoise(q*5.+7.))); }`,{roughness:.94,normalStrength:.72}), leaf=tex([.05,.2,.035],'diffuseColor.rgb*=.6+.8*vnoise(vec2(vO.y*9.,vO.x*3.)); diffuseColor.rgb*=1.+.6*smoothstep(.09,0.,abs(vO.x));',{side:THREE.DoubleSide},'vO=position; transformed.x+=sin(uTime*1.1+position.x*1.8+position.y)*max(position.y,0.)*.045;'),
+ rock=pbrTex([.82,.81,.75],'stone','diffuseColor.rgb*=.88+.22*fbm(vO.xy*2.5+vO.z*1.7);',{roughness:.97,flatShading:true,normalStrength:.82}), trunk=pbrTex([.66,.52,.36],'wood','diffuseColor.rgb*=.9+.15*vnoise(vO.xy*14.);',{roughness:.9,normalStrength:.7});
+const isles=[], islandDummy=new THREE.Object3D();
+// Los grupos se separan por sectores angulares: Three.js puede descartar un sector
+// completo cuando su esfera de límites queda fuera de la cámara o de la sombra.
+const ISLAND_SECTORS=6;
+// Costas irregulares y acantilados facetados: más silueta sin perder el presupuesto móvil.
+const islandGeometry=new THREE.SphereGeometry(1,36,20,0,Math.PI*2,0,Math.PI*.52), islandFarGeometry=new THREE.SphereGeometry(1,12,8,0,Math.PI*2,0,Math.PI*.52);
+for(const geo of [islandGeometry,islandFarGeometry]){const a=geo.attributes.position;for(let i=0;i<a.count;i++){const x=a.getX(i),y=a.getY(i),z=a.getZ(i),n=Math.sin(x*13+z*7)*.025+Math.sin(x*29-z*19)*.012;a.setXYZ(i,x*(1+n),y+(Math.abs(y)<.7?n*.6:0),z*(1+n));}geo.computeVertexNormals();}
+const trunkGeometry=new THREE.CylinderGeometry(.2,.36,6,8,8);
+{
+ const a=trunkGeometry.attributes.position;
+ for(let i=0;i<a.count;i++){const y=(a.getY(i)+3)/6;a.setX(i,a.getX(i)+y*y*.9);a.setZ(i,a.getZ(i)+Math.sin(y*Math.PI)*.22);}
+ trunkGeometry.computeVertexNormals();
+}
+const leafGeometry=new THREE.ConeGeometry(.58,4.5,5,2).rotateX(Math.PI/2);
+const rockGeometry=new THREE.IcosahedronGeometry(1,1);
+const peakGeometry=new THREE.IcosahedronGeometry(1,2);
+{
+ const a=peakGeometry.attributes.position;
+ for(let i=0;i<a.count;i++){const x=a.getX(i),y=a.getY(i),z=a.getZ(i),n=1+Math.sin(x*9+z*13+y*7)*.13+Math.sin(x*21-y*16+z*11)*.055;a.setXYZ(i,x*n,y*(1+Math.sin(x*7+z*5)*.12),z*n);}
+ peakGeometry.computeVertexNormals();
+}
+const shrubGeometry=new THREE.IcosahedronGeometry(1,1);
+const islandParts=Array.from({length:ISLAND_SECTORS},()=>({island:[],trunk:[],leaf:[],rock:[],shrub:[],peak:[]}));
+const islandBatches=[];
+function addSectorBatch(geometry,material,matrices,receiveShadow=true,lod='prop'){
+ if(!matrices.length)return null;
+ if(material?.aoMap&&geometry.attributes?.uv&&!geometry.attributes.uv2)geometry.setAttribute('uv2',geometry.attributes.uv.clone());
+ const batch=new THREE.InstancedMesh(geometry,material,matrices.length);
+ matrices.forEach((matrix,i)=>batch.setMatrixAt(i,matrix));
+ batch.instanceMatrix.needsUpdate=true;
+ batch.castShadow=lod==='near'||lod==='prop';batch.receiveShadow=receiveShadow;batch.frustumCulled=true;
+ batch.computeBoundingSphere();batch.userData.lod=lod;
+ if(batch.boundingSphere){batch.userData.cullCenter=batch.boundingSphere.center.clone();batch.userData.cullRadius=batch.boundingSphere.radius;}
+ scene.add(batch);islandBatches.push(batch);return batch;
+}
+for(let i=0;i<26;i++){
+ const a=i*2.4,d=55+i*13,x=Math.sin(a)*d,z=Math.cos(a)*d,r=i%5===0?R(22,27):R(10,18);isles.push({x,z,r,major:i%5===0});
+ const sector=((Math.floor((Math.atan2(x,z)+Math.PI)/(Math.PI*2)*ISLAND_SECTORS)%ISLAND_SECTORS)+ISLAND_SECTORS)%ISLAND_SECTORS;
+ const parts=islandParts[sector];
+ islandDummy.position.set(x,-.4,z);islandDummy.rotation.set(0,0,0);islandDummy.scale.set(r,r*.22,r);islandDummy.updateMatrix();parts.island.push(islandDummy.matrix.clone());
+ for(let n=0;n<(i%5===0?8:4);n++){
+  const tx=R(-r,r)*.36,tz=R(-r,r)*.36,treeY=r*.17,tilt=R(-.2,.2),tree=new THREE.Object3D();
+  tree.position.set(x+tx,treeY,z+tz);tree.rotation.z=tilt;tree.updateMatrix();
+  islandDummy.position.set(0,3,0);islandDummy.rotation.set(0,0,0);islandDummy.scale.set(1,1,1);islandDummy.updateMatrix();
+  parts.trunk.push(tree.matrix.clone().multiply(islandDummy.matrix));
+  for(let k=0;k<7;k++){
+   const branch=new THREE.Object3D();branch.position.set(0,5.55,0);branch.rotation.set(.08+R(-.12,.12),k*Math.PI*2/7,.16);branch.scale.set(.9,R(.78,1.08),.82);branch.updateMatrix();
+   parts.leaf.push(tree.matrix.clone().multiply(branch.matrix));
+  }
+ }
+ // Picos de roca en las islas principales y espolones pequeños en las secundarias.
+ const peakCount=i%5===0?4:(i%4===0?2:1);
+ for(let n=0;n<peakCount;n++){
+  const h=R(5.5,10.5), peak=new THREE.Object3D();
+  peak.position.set(x+R(-r*.22,r*.22),h*.42,z+R(-r*.22,r*.22));
+  peak.rotation.set(R(-.12,.12),R(0,6.28),R(-.1,.1));
+  peak.scale.set(R(r*.22,r*.34),h,R(r*.2,r*.32));peak.updateMatrix();parts.peak.push(peak.matrix.clone());
+ }
+ for(let n=0;n<(i%5===0?34:20);n++){
+  const a=R(0,6.28),dist=R(.25,.98)*r,y=-.4+.22*Math.sqrt(Math.max(0,r*r-dist*dist)),big=n<8,size=R(big?.45:.35,big?1.55:.95);
+  islandDummy.position.set(x+Math.sin(a)*dist,y+(big?0:.2),z+Math.cos(a)*dist);islandDummy.rotation.set(R(0,3),R(0,3),0);islandDummy.scale.set(size,size*.65,size);islandDummy.updateMatrix();
+  (big?parts.rock:parts.shrub).push(islandDummy.matrix.clone());
+ }
+}
+for(const parts of islandParts){
+ addSectorBatch(islandGeometry,sand,parts.island,true,'near');
+ addSectorBatch(islandFarGeometry,sand,parts.island,false,'far');
+ addSectorBatch(trunkGeometry,trunk,parts.trunk,false,'prop');
+ addSectorBatch(leafGeometry,leaf,parts.leaf,false,'prop');
+ addSectorBatch(rockGeometry,rock,parts.rock,true,'prop');
+ addSectorBatch(shrubGeometry,leaf,parts.shrub,false,'prop');
+ addSectorBatch(peakGeometry,rock,parts.peak,true,'prop');
+}
+
+// Mundo procedural persistente: sectores deterministas, streaming, culling y LOD.
+const WORLD_SAVE_KEY='mar-de-calaveras-world-v3';
+const openedChests=new Set(),discoveredCaves=new Set();
+try{const data=JSON.parse(localStorage.getItem(WORLD_SAVE_KEY)||'{}');for(const id of data.opened||[])openedChests.add(id);for(const id of data.caves||[])discoveredCaves.add(id);}catch{}
+function saveWorldProgress(){try{localStorage.setItem(WORLD_SAVE_KEY,JSON.stringify({opened:[...openedChests].slice(-1200),caves:[...discoveredCaves].slice(-600)}));}catch{}}
+const worldChunks=new Map(),CHUNK_SIZE=520,CHUNK_RADIUS=2,seaCaves=[];
+const chunkIslandGeometry=new THREE.SphereGeometry(1,16,10);
+function addChunkInstances(root,geometry,material,matrices,cast=true,receive=true){if(!matrices.length)return null;if(material?.aoMap&&geometry.attributes?.uv&&!geometry.attributes.uv2)geometry.setAttribute('uv2',geometry.attributes.uv.clone());const batch=new THREE.InstancedMesh(geometry,material,matrices.length);matrices.forEach((m,i)=>batch.setMatrixAt(i,m));batch.instanceMatrix.needsUpdate=true;batch.castShadow=cast;batch.receiveShadow=receive;batch.frustumCulled=true;batch.computeBoundingSphere();root.add(batch);return batch;}
+const caveStone=pbrMat([.62,.68,.72],'stone',{roughness:.99,flatShading:true,normalStrength:.65}),caveGlow=mat([.08,.62,.8],{},{emissive:new THREE.Color(.02,.42,.8),emissiveIntensity:2.8});
+function chunkRandom(seed){let x=seed|0;return()=>{x=(x+0x6D2B79F5)|0;let t=Math.imul(x^(x>>>15),1|x);t^=t+Math.imul(t^(t>>>7),61|t);return((t^(t>>>14))>>>0)/4294967296;};}
+function makeChunk(cx,cz){
+ const key=cx+','+cz;if(worldChunks.has(key))return;
+ const rnd=chunkRandom((cx*73856093)^(cz*19349663)^0x51f15e),root=new THREE.Group(),caves=new THREE.Group();
+ const chunkIsles=[],chunkChests=[],chunkSeaCaves=[],islandMatrices=[],trunkMatrices=[],leafMatrices=[],rockMatrices=[];
+ const count=1+Math.floor(rnd()*2),dummy=new THREE.Object3D();
+ const floorGeo=new THREE.PlaneGeometry(CHUNK_SIZE,CHUNK_SIZE,18,18).rotateX(-Math.PI/2),fa=floorGeo.attributes.position;
+ for(let i=0;i<fa.count;i++){const wx=cx*CHUNK_SIZE+fa.getX(i),wz=cz*CHUNK_SIZE+fa.getZ(i);fa.setY(i,-28+Math.sin(wx*.045)*3+Math.cos(wz*.06)*3);}
+ floorGeo.computeVertexNormals();const floorMesh=mesh(floorGeo,rock,caves,(cx+.5)*CHUNK_SIZE,-27,(cz+.5)*CHUNK_SIZE);floorMesh.receiveShadow=false;
+ for(let n=0;n<count;n++){
+  const x=cx*CHUNK_SIZE+(rnd()-.5)*CHUNK_SIZE*.78,z=cz*CHUNK_SIZE+(rnd()-.5)*CHUNK_SIZE*.78,r=12+rnd()*18,major=r>24;
+  dummy.position.set(x,-.45,z);dummy.rotation.set(0,0,0);dummy.scale.set(r,r*.23,r);dummy.updateMatrix();islandMatrices.push(dummy.matrix.clone());
+  chunkIsles.push({x,z,r,major,chunk:key});
+  const chest=new THREE.Group();mesh(new THREE.BoxGeometry(1.45,.82,1),wood,chest);mesh(new THREE.CylinderGeometry(.48,.48,1.5,10).rotateZ(Math.PI/2),deck,chest,0,.4,0);mesh(new THREE.BoxGeometry(.22,.95,1.05),gold,chest,0,.12,0);
+  chest.position.set(x+Math.sin(n*2.4)*(r+3),.55,z+Math.cos(n*2.4)*(r+3));chest.userData.saveId=`${key}:chest:${n}`;chest.visible=!openedChests.has(chest.userData.saveId);root.add(chest);chests.push(chest);chunkChests.push(chest);
+  for(let t=0;t<(major?3:1);t++){
+   const a=rnd()*Math.PI*2,d=r*.55*rnd(),tx=x+Math.sin(a)*d,tz=z+Math.cos(a)*d;
+   dummy.position.set(tx,.2,tz);dummy.rotation.set(0,rnd()*6.28,R(-.2,.2));const size=.8+rnd()*.35;dummy.scale.setScalar(size);dummy.updateMatrix();trunkMatrices.push(dummy.matrix.clone());
+   for(let k=0;k<4;k++){dummy.position.set(tx,5.4,tz);dummy.rotation.set(.12,k*Math.PI*2/5,.2);dummy.scale.set(1,1,1);dummy.updateMatrix();leafMatrices.push(dummy.matrix.clone());}
+  }
+  for(let k=0;k<3;k++){const a=rnd()*Math.PI*2,d=r*(.3+rnd()*.65);dummy.position.set(x+Math.sin(a)*d,.2,z+Math.cos(a)*d);dummy.rotation.set(rnd()*.25,rnd()*6.28,rnd()*.18);dummy.scale.set(1+rnd()*2,.7+rnd()*1.8,1+rnd()*2);dummy.updateMatrix();rockMatrices.push(dummy.matrix.clone());}
+  if(major){const ruin=new THREE.Group();mesh(new THREE.BoxGeometry(5,.5,.7),relicStone,ruin,0,2.8,0);for(const side of [-1,1])mesh(new THREE.CylinderGeometry(.3,.4,3.1,7),relicStone,ruin,side*2,1.35,0);ruin.position.set(x+r*.12,.1,z-r*.1);root.add(ruin);}
+  const cave=new THREE.Group(),arch=mesh(new THREE.TorusGeometry(2.6,.48,7,16,Math.PI),caveStone,cave);arch.rotation.z=Math.PI;
+  mesh(new THREE.SphereGeometry(2.8,10,7,0,Math.PI*2,0,Math.PI*.5),caveStone,cave,0,-.9,-1.6);
+  for(let q=0;q<3;q++)mesh(new THREE.ConeGeometry(.22,.7,5),caveGlow,cave,(q-1)*1.2,-1.2,-2.3-q*.5);
+  cave.position.set(x,-12,z+r*.8);caves.add(cave);
+  const caveId=`${key}:cave:${n}`,record={id:caveId,group:cave,cache:null,position:new THREE.Vector3(x,-13,z+r*.8),found:discoveredCaves.has(caveId),seed:cx*1000+cz*10+n};
+  cave.visible=!record.found;seaCaves.push(record);chunkSeaCaves.push(record);
+ }
+ addChunkInstances(root,chunkIslandGeometry,sand,islandMatrices,true,true);
+ addChunkInstances(root,trunkGeometry,trunk,trunkMatrices,true,false);
+ addChunkInstances(root,leafGeometry,leaf,leafMatrices,false,false);
+ addChunkInstances(root,rockGeometry,rock,rockMatrices,true,true);
+ root.userData.cullCenterX=(cx+.5)*CHUNK_SIZE;root.userData.cullCenterZ=(cz+.5)*CHUNK_SIZE;
+ scene.add(root);under.add(caves);worldChunks.set(key,{root,caves,isles:chunkIsles,chests:chunkChests,seaCaves:chunkSeaCaves,cx,cz});isles.push(...chunkIsles);
+}
+let lastChunkX=NaN,lastChunkZ=NaN;
+function updateWorldChunks(){
+ const center=away()?sw:p,cx=Math.floor(center.x/CHUNK_SIZE),cz=Math.floor(center.z/CHUNK_SIZE);
+ if(cx===lastChunkX&&cz===lastChunkZ)return;lastChunkX=cx;lastChunkZ=cz;
+ const needed=new Set();
+ for(let x=cx-CHUNK_RADIUS;x<=cx+CHUNK_RADIUS;x++)for(let z=cz-CHUNK_RADIUS;z<=cz+CHUNK_RADIUS;z++){const key=x+','+z;needed.add(key);makeChunk(x,z);}
+ for(const [key,ch] of worldChunks){const d=Math.max(Math.abs(ch.cx-cx),Math.abs(ch.cz-cz));ch.root.visible=d<=CHUNK_RADIUS;ch.caves.visible=diving&&d<=CHUNK_RADIUS;
+  if(!needed.has(key)&&d>CHUNK_RADIUS+1){scene.remove(ch.root);under.remove(ch.caves);for(const isl of ch.isles){const i=isles.indexOf(isl);if(i>=0)isles.splice(i,1);}for(const chest of ch.chests){const i=chests.indexOf(chest);if(i>=0)chests.splice(i,1);}for(const cave of ch.seaCaves){const i=seaCaves.indexOf(cave);if(i>=0)seaCaves.splice(i,1);}worldChunks.delete(key);}
+ }
+}
+
+// Espuma de orilla y ruinas antiguas: puntos de referencia que dan escala a las islas.
+const surfMat=mat([.12,.42,.45],{},{emissive:new THREE.Color(.025,.12,.14),emissiveIntensity:.8,roughness:.55});
+const surfGeometry=new THREE.TorusGeometry(1,.045,5,48).rotateX(Math.PI/2),surfBatch=new THREE.InstancedMesh(surfGeometry,surfMat,isles.length);
+for(let i=0;i<isles.length;i++){
+ const s=isles[i];islandDummy.position.set(s.x,.12,s.z);islandDummy.rotation.set(0,0,0);islandDummy.scale.set(s.r*.94,1,s.r*.94);islandDummy.updateMatrix();surfBatch.setMatrixAt(i,islandDummy.matrix);
+ if(i%6===2){
+  const ruin=new THREE.Group(),stoneMat=rock;
+  for(const side of [-1,1]){const col=mesh(new THREE.CylinderGeometry(.32,.43,3.3,7),stoneMat,ruin,side*1.9,1.25,0);col.rotation.z=side*.035;mesh(new THREE.CylinderGeometry(.48,.48,.18,8),gold,ruin,side*1.9,2.94,0);}
+  mesh(new THREE.BoxGeometry(4.6,.65,.72),stoneMat,ruin,0,3.05,0);
+  mesh(new THREE.BoxGeometry(1.8,.35,.55),stoneMat,ruin,.8,.35,.35).rotation.y=.22;
+  ruin.position.set(s.x+R(-s.r*.25,s.r*.25),.15,s.z+R(-s.r*.2,s.r*.2));ruin.rotation.y=R(0,6.28);scene.add(ruin);
+ }
+}
+surfBatch.instanceMatrix.needsUpdate=true;surfBatch.castShadow=false;surfBatch.receiveShadow=false;surfBatch.frustumCulled=true;surfBatch.computeBoundingSphere();scene.add(surfBatch);
+// Faros de navegación: grandes siluetas para dar escala y ayudar a orientarse entre islas.
+const lighthouseStone=pbrTex([.46,.4,.32],'stone','{ float band=sin(vWP.y*2.8+fbm(vWP.xz*.4)*3.); diffuseColor.rgb*=.72+.28*band; }',{roughness:.96,normalStrength:.72,aoIntensity:.82}),
+      lighthouseTrim=pbrMat([.72,.48,.22],'metal',{metalness:.82,roughness:.4,normalStrength:.22,aoIntensity:.4}),
+      beaconMat=mat([1,.42,.12],{},{emissive:new THREE.Color(1,.22,.045),emissiveIntensity:3.2}),
+      waterfallMat=mat([.08,.44,.62],{},{transparent:true,opacity:.52,depthWrite:false,side:THREE.DoubleSide,roughness:.2});
+for(let i=0;i<isles.length;i++)if(isles[i].major){
+ const island=isles[i], landmark=new THREE.Group();
+ mesh(new THREE.CylinderGeometry(1.35,1.8,.65,9),lighthouseStone,landmark,0,.35,0);
+ mesh(new THREE.CylinderGeometry(.86,1.18,7.2,9,3),lighthouseStone,landmark,0,4.25,0);
+ for(const y of [1.15,6.85])mesh(new THREE.CylinderGeometry(1.08,1.08,.22,9),lighthouseTrim,landmark,0,y,0);
+ mesh(new THREE.CylinderGeometry(1.04,.82,.65,9),lighthouseStone,landmark,0,7.6,0);
+ mesh(new THREE.ConeGeometry(1.22,1.55,8),wood,landmark,0,8.65,0);
+ mesh(new THREE.SphereGeometry(.34,12,10),beaconMat,landmark,0,7.75,.02);
+ for(let w=0;w<4;w++){const a=w*Math.PI/2,win=mesh(new THREE.BoxGeometry(.18,.72,.11),beaconMat,landmark,Math.sin(a)*.91,4.4,Math.cos(a)*.91);win.rotation.y=a;}
+ // Two cascades on the cliff face, animated subtly by the shared material shader.
+ for(const side of [-1,1]){const fall=mesh(new THREE.PlaneGeometry(2.2,8,2,8),waterfallMat,landmark,side*island.r*.74,-1.35,side*island.r*.36);fall.rotation.y=side*.72;}
+ landmark.position.set(island.x,1.25,island.z);landmark.rotation.y=R(0,6.28);scene.add(landmark);
+}
+// Un pequeño embarcadero con postes, faroles y cajas en la primera isla principal.
+if(isles[0]){const s=isles[0],dock=new THREE.Group();mesh(new THREE.BoxGeometry(4.5,.28,11),deck,dock,0,.72,s.r+3);for(const x of [-1.8,1.8])for(const z of [s.r-1,s.r+2,s.r+5,s.r+8])mesh(new THREE.CylinderGeometry(.16,.2,2.3,7),wood,dock,x,-.15,z);for(const side of [-1,1]){mesh(new THREE.BoxGeometry(.22,.3,10),wood,dock,side*2.12,.86,s.r+3);const lamp=mesh(new THREE.SphereGeometry(.16,8,7),beaconMat,dock,side*1.8,1.55,s.r+7.3);}mesh(new THREE.BoxGeometry(.9,.85,.9),wood,dock,-.85,1.25,s.r+1.4);mesh(new THREE.BoxGeometry(.8,.7,.8),wood,dock,.85,1.2,s.r+3);dock.position.set(s.x,0,s.z);scene.add(dock);}
+const chests=isles.slice(0,18).map((s,i)=>{ const c=new THREE.Group(); mesh(new THREE.BoxGeometry(1.8,1,1.2),wood,c); mesh(new THREE.CylinderGeometry(.6,.6,1.8).rotateZ(Math.PI/2),deck,c,0,.5,0); mesh(new THREE.BoxGeometry(.35,1.8,1.3),gold,c,0,.2,0); const a=i*1.7; c.position.set(s.x+Math.sin(a)*(s.r+7),.6,s.z+Math.cos(a)*(s.r+7)); scene.add(c); return c; });
+
+// fondo marino
+const under=new THREE.Group(); scene.add(under);
+const bed=(x,z)=>-28+Math.sin(x*.045)*3+Math.cos(z*.06)*3;
+{ const g=new THREE.PlaneGeometry(1400,1400,140,140).rotateX(-Math.PI/2), a=g.attributes.position; for(let i=0;i<a.count;i++)a.setY(i,bed(a.getX(i),a.getZ(i))); g.computeVertexNormals(); mesh(g,sand,under); }
+for(const s of isles) mesh(new THREE.CylinderGeometry(s.r*.95,s.r*1.5,32,16),pbrMat([.16,.19,.18],'stone',{roughness:.99,normalStrength:.55,aoIntensity:.7}),under,s.x,-16.5,s.z);
+const dum=new THREE.Object3D(), underwaterChunks=[];
+// Cada celda contiene solo las instancias próximas entre sí. Así el frustum culling
+// no tiene que tratar toda la vegetación del océano como un único bloque gigante.
+const many=(g,m,n,f,cell=170)=>{
+ const cells=new Map();
+ for(let i=0;i<n;i++){
+  dum.position.set(0,0,0);dum.rotation.set(0,0,0);dum.scale.setScalar(1);f(dum,i);dum.updateMatrix();
+  const cx=Math.floor(dum.position.x/cell),cz=Math.floor(dum.position.z/cell),key=`${cx}:${cz}`;
+  let bucket=cells.get(key);if(!bucket)cells.set(key,bucket=[]);bucket.push(dum.matrix.clone());
+ }
+ const meshes=[];
+ for(const [key,matrices] of cells){
+  const [cx,cz]=key.split(':').map(Number),o=new THREE.InstancedMesh(g,m,matrices.length);
+  matrices.forEach((matrix,i)=>o.setMatrixAt(i,matrix));
+  o.instanceMatrix.needsUpdate=true;o.frustumCulled=true;o.computeBoundingSphere();
+  o.userData.cullCenterX=(cx+.5)*cell;o.userData.cullCenterZ=(cz+.5)*cell;o.userData.cullRadius=190;
+  o.castShadow=false;o.receiveShadow=false;under.add(o);meshes.push(o);underwaterChunks.push(o);
+ }
+ return meshes;
+};
+const spot=(r=260)=>{ const x=R(-r,r), z=R(-r,r); return [x,bed(x,z),z]; };
+many(new THREE.ConeGeometry(.45,9,5,8).translate(0,4.5,0),mat([.02,.2,.07],{vertex:'transformed.x+=sin(uTime*1.5+instanceMatrix[3].x+position.y*.6)*position.y*.12;'}),700,o=>{o.position.set(...spot());o.scale.set(1,R(.4,1.6),1)});
+for(const c of [[.8,.12,.2],[.5,.1,.7],[.9,.4,.05]]) many(new THREE.IcosahedronGeometry(1,0),mat(c,{},{emissive:new THREE.Color(...c),emissiveIntensity:.5}),110,o=>{o.position.set(...spot());o.scale.set(R(.5,1.8),R(.5,3),R(.5,1.8));o.rotation.y=R(0,6)});
+for(let i=0;i<7;i++){ const [x,y,z]=spot(160), w=ship([.12,.12,.1]); under.add(w); w.position.set(x,y+1,z); w.rotation.set(R(-.2,.2),R(0,6),R(.4,.9)); }
+const glow=mat([.6,.9,1],{},{emissive:new THREE.Color(.3,.8,1),emissiveIntensity:5});
+const pearls=Array.from({length:40},()=>{ const [x,y,z]=spot(170); return mesh(new THREE.SphereGeometry(.45,10,8),glow,under,x,y+1.5,z); });
+const deepCaches=[];
+const deepWood=pbrMat([.27,.12,.055],'wood',{roughness:.94,normalStrength:.68,aoIntensity:.7}),deepGold=pbrMat([.82,.48,.09],'metal',{metalness:.84,roughness:.35,normalStrength:.2,aoIntensity:.42});
+for(let i=0;i<6;i++){
+ const [x,y,z]=spot(150),cache=new THREE.Group();
+ mesh(new THREE.BoxGeometry(1.55,.9,1.15),deepWood,cache,0,0,0);
+ mesh(new THREE.CylinderGeometry(.58,.58,1.58,12).rotateZ(Math.PI/2),deepWood,cache,0,.45,0);
+ for(const side of [-1,1])mesh(new THREE.BoxGeometry(.12,1.1,1.22),deepGold,cache,side*.54,.08,0);
+ mesh(new THREE.BoxGeometry(.19,1.02,1.25),deepGold,cache,0,.04,.02);
+ mesh(new THREE.OctahedronGeometry(.16,1),glow,cache,0,.67,.59);
+ cache.position.set(x,y+1.4,z);cache.rotation.y=R(0,6.28);under.add(cache);deepCaches.push({group:cache,position:cache.position,baseY:cache.position.y,found:false});
+}
+
+const fish=new THREE.InstancedMesh(new THREE.ConeGeometry(.25,1.1,5).rotateX(Math.PI/2),mat([.95,.6,.1]),150);fish.frustumCulled=true;fish.instanceMatrix.setUsage(THREE.DynamicDrawUsage);fish.castShadow=false;fish.receiveShadow=false;under.add(fish);
+const school=Array.from({length:150},(_,i)=>({c:i%6,r:R(2,9),a:R(0,6),y:R(-3,3)})), centers=Array.from({length:6},()=>[R(-90,90),R(-20,-8),R(-90,90)]);
+const shark=new THREE.Group(); under.add(shark); const grey=mat([.13,.17,.2]);
+mesh(new THREE.SphereGeometry(1,16,10),grey,shark).scale.set(.8,.9,3.2); mesh(new THREE.ConeGeometry(.6,1.6,4),grey,shark,0,1.2,0); mesh(new THREE.ConeGeometry(1,1.8,4),grey,shark,0,0,-3.5).rotation.x=-1.57; shark.position.set(60,-18,60);
+const dome=scene.children.find(o=>o.renderOrder===100), U=world.uniforms, keysU=['uZenith','uHorizon','uGlow','uGround','uSunCol'], saved=keysU.map(k=>U[k].value.clone()), air=U.uHaze.value, airH=U.uHazeH.value, clearColor=world.renderer.getClearColor(new THREE.Color()).clone(), clearAlpha=world.renderer.getClearAlpha();
+let wet=false;
+function water(w){ wet=w; dome.visible=!w; const tint=[[.03,.18,.25],[.015,.11,.16],[0,0,0],[.004,.03,.05],[.35,1.1,1.3]]; keysU.forEach((k,i)=>w?U[k].value.set(...tint[i]):U[k].value.copy(saved[i])); U.uHaze.value=w?.022:air; U.uHazeH.value=w?1e6:airH; world.renderer.setClearColor(w?new THREE.Color(.015,.11,.16):clearColor,clearAlpha); }
+let diving=false, o2=40, loot=0, guns=1, relicsFound=0, deepCachesFound=0; const sw=new THREE.Vector3();
+const missions=[
+ {name:'Carta del corsario',desc:'Recupera 3 cofres en las islas.',goal:3,reward:8,kind:'chest'},
+ {name:'Caza de abordaje',desc:'Captura un barco enemigo.',goal:1,reward:12,kind:'capture'},
+ {name:'Reliquias perdidas',desc:'Descubre 2 altares antiguos.',goal:2,reward:10,kind:'relic'},
+ {name:'El secreto del abismo',desc:'Encuentra 2 tesoros submarinos.',goal:2,reward:10,kind:'deep'}
+];
+let missionIndex=0,missionActive=false,missionDone=[false,false,false,false];
+function missionProgress(m){return m.kind==='chest'?got:m.kind==='capture'?foes.filter(f=>f.captured).length:m.kind==='relic'?relicsFound:deepCachesFound;}
+function missionAction(){if(!on)return;const m=missions[missionIndex];if(!missionActive){missionActive=true;setNotice('Encargo aceptado: '+m.name,2.5);return;}const n=missionProgress(m);if(n>=m.goal&&!missionDone[missionIndex]){missionDone[missionIndex]=true;loot+=m.reward;missionActive=false;setNotice('¡Encargo completado! +'+m.reward+' de botín',3);missionIndex=(missionIndex+1)%missions.length;hud();}else setNotice(`${m.name}: ${n}/${m.goal}. ${m.desc}`,2.5);}
+function hireCrew(){if(!on||away()||loot<3){setNotice('Necesitas estar a bordo y tener 3 de botín para contratar.',2);return;}if(me.crew.length>=4){setNotice('Tripulación completa: 4 marineros.',2);return;}loot-=3;const c=pirateModel('crew',[.12,.2,.16]),i=me.crew.length;c.position.set((i%2?1:-1)*(.7+Math.floor(i/2)*.2),1.78,-.2+Math.floor(i/2)*1.2);c.userData.baseY=1.78;c.userData.baseX=c.position.x;c.userData.baseZ=c.position.z;me.o.add(c);me.crew.push(c);setNotice('Marinero contratado · '+me.crew.length+'/4',2.2);hud();}
+function assignCrew(){if(!me.crew.length){setNotice('Contrata marineros con H.',2);return;}crewRole=(crewRole+1)%3;const roles=['Cañones','Reparaciones','Navegación'];me.crew.forEach((c,i)=>c.userData.assignment=roles[(crewRole+i)%3]);setNotice('Función asignada: '+roles[crewRole],2.2);}
+function customizeShip(){if(!on||away()){setNotice('Vuelve al timón para personalizar el barco.',2);return;}shipStyle=(shipStyle+1)%4;const schemes=[['#e1c98b','#6c3521','#9d2c24'],['#b7d4d5','#244c58','#d7e0d4'],['#d6b45d','#59412a','#2e302b'],['#526e91','#202c49','#d9d2bd']][shipStyle];me.o.userData.sailMaterial.color.set(schemes[0]);playerHullMat.color.set(schemes[1]);me.o.userData.flagMaterial.color.set(schemes[2]);setNotice('Velas, casco y bandera: '+['Corsario','Marfil y azul','Dorado','Abyssal'][shipStyle],2.2);}
+
+let hp=100, fly=null, land=false, hop=0, hopV=0;
+const away=()=>diving||!!fly||land||!!boardedEnemy;
+const ground=(x,z)=>{ let y=-99; for(const s of isles){ const q=s.r*s.r-(x-s.x)**2-(z-s.z)**2; if(q>0)y=Math.max(y,-.4+.22*Math.sqrt(q)); } return y; };
+const coins=isles.map(s=>mesh(new THREE.CylinderGeometry(.8,.8,.3,16),gold,scene,s.x,ground(s.x,s.z)+.9,s.z));
+// Reliquias antiguas: cinco altares escondidos en islas principales. El jugador debe acercarse y pulsar E.
+const relics=[],relicGlow=mat([.12,.72,.86],{},{emissive:new THREE.Color(.05,.55,.95),emissiveIntensity:3.6,metalness:.25,roughness:.2}),relicStone=pbrMat([.32,.27,.2],'stone',{roughness:.99,normalStrength:.66,aoIntensity:.82});
+for(const [index,s] of isles.filter(q=>q.major).slice(0,5).entries()){
+ const altar=new THREE.Group(),dx=s.r*.24,dz=(index%2?1:-1)*s.r*.18,yy=ground(s.x+dx,s.z+dz);
+ mesh(new THREE.CylinderGeometry(.82,1.12,.48,8),relicStone,altar,0,.24,0);
+ mesh(new THREE.CylinderGeometry(.58,.72,.34,8),gold,altar,0,.61,0);
+ for(let a=0;a<4;a++){const th=a*Math.PI/2;const pillar=mesh(new THREE.BoxGeometry(.13,.72,.13),relicStone,altar,Math.sin(th)*.55,.95,Math.cos(th)*.55);pillar.rotation.y=th;}
+ const crown=mesh(new THREE.TorusGeometry(.48,.055,8,24),gold,altar,0,1.36,0);crown.rotation.x=Math.PI/2;
+ const gem=mesh(new THREE.OctahedronGeometry(.32,1),relicGlow,altar,0,1.65,0);gem.rotation.set(.3,.5,.2);
+ mesh(new THREE.TorusGeometry(.72,.025,6,28),relicGlow,altar,0,.12,0).rotation.x=Math.PI/2;
+ altar.position.set(s.x+dx,yy,s.z+dz);altar.rotation.y=R(0,6.28);scene.add(altar);
+ relics.push({group:altar,position:altar.position,found:false,index:index+1});
+}
+
+function leave(){ const w=new THREE.Vector3(man.x,3,man.z); me.o.updateMatrixWorld(); me.o.localToWorld(w); sw.copy(w); man.yaw+=me.h; man.helm=false; gear=0; me.v=0; hop=0; }
+const local=(o,v)=>{ o.updateMatrixWorld(); return o.worldToLocal(v.clone()); };
+const inside=l=>Math.abs(l.x)<2.1&&l.z>-4.2&&l.z<4.9;
+function solidShips(){ for(const o of [me.o,...foes.map(f=>f.o)]){ const l=local(o,sw); if(inside(l)&&l.y<2.6){ l.x=l.x<0?-2.15:2.15; o.localToWorld(l); sw.x=l.x; sw.z=l.z; } } }
+function bump(){const ships=[me,...foes];for(let i=0;i<ships.length;i++)for(let j=i+1;j<ships.length;j++){if(ships[i].sinking||ships[j].sinking)continue;const a=ships[i].o.position,b=ships[j].o.position,dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz)||.001,min=9.2;if(d<min){const push=(min-d)*.56,nx=dx/d,nz=dz/d;a.x-=nx*push;a.z-=nz*push;b.x+=nx*push;b.z+=nz*push;if(i===0){me.v*=.78;if(time>(ships[j].playerBumpAt||0)){ships[j].playerBumpAt=time+1.2;life=Math.max(0,life-3);rig_();}}if(j>0&&time>(ships[j].enemyBumpAt||0)){ships[j].hp-=.08;ships[j].enemyBumpAt=time+.9;if(ships[j].hp<=0)beginEnemySink(ships[j]);}}}}
+let knock=0; const rig_=()=>{ if(time>knock){ knock=time+1; sound.thud(1); } };
+function board(l){ diving=land=false; fly=null; man.x=clamp(l.x,-1.3,1.3); if(Math.abs(man.x)<.5)man.x=.6; man.z=clamp(l.z,-3.2,2.5); man.yaw-=me.h; water(false); sound.thud(.3); }
+function spring(vy){ fly={x:0,y:vy,z:0}; }
+function jump(){ if(!on||fly)return;
+ if(boardedEnemy){ boardedEnemy=null; spring(11); return; }
+ if(diving){ if(sw.y<0)return; diving=false; spring(13); return; }
+ if(land){ land=false; spring(11); return; }
+ man.helm=false; if(!hop&&!hopV)hopV=5.5; }
+function boardEnemy(f,l){ boardedEnemy=f;fly=null;diving=land=false;water(false);boardedLocal.set(clamp(l.x,-1.25,1.25),1.88,clamp(l.z,-3.25,3.25));sw.copy(f.o.localToWorld(boardedLocal.clone()));man.yaw=f.h;man.pitch=-.08;sound.thud(.45);setNotice('¡ABORDAJE! Equipa el sable y defiende la cubierta.',3); }
+function soar(dt){ const k=(...a)=>a.some(c=>keys.has(c))?1:0, mx=axisX(k), my=axisY(k), s=Math.sin(man.yaw), c=Math.cos(man.yaw), v=8/Math.max(1,Math.hypot(mx,my));
+ fly.x=(s*my-c*mx)*v; fly.z=(c*my+s*mx)*v; fly.y-=14*dt; sw.x+=fly.x*dt; sw.y+=fly.y*dt; sw.z+=fly.z*dt;
+ if(fly.y<0){const l=local(me.o,sw);if(inside(l)&&l.y<=3.05&&l.y>1.5){board(l);return;}for(const f of foes){const e=local(f.o,sw);if(inside(e)&&e.y<=3.05&&e.y>1.5){boardEnemy(f,e);return;}}}
+ const gy=ground(sw.x,sw.z);
+ if(fly.y<0&&gy>0&&sw.y<=gy+1.7){ fly=null; land=true; sw.y=gy+1.7; sound.thud(.3); }
+ else if(sw.y<=.3&&gy<=0){ fly=null; diving=true; o2=40; sw.y=-1; water(true); sound.thud(.8); puff(sw.x,.5,sw.z,30); } }
+function walkEnemy(dt,k){
+ if(!boardedEnemy)return;
+ if(!foes.includes(boardedEnemy)){boardedEnemy=null;diving=true;sw.y=-1;water(true);return;}
+ sw.copy(boardedEnemy.o.localToWorld(boardedLocal.clone()));
+ const x=axisX(k),y=axisY(k),sn=Math.sin(man.yaw),cs=Math.cos(man.yaw),v=6.2*dt/Math.max(1,Math.hypot(x,y));
+ sw.x+=(sn*y-cs*x)*v;sw.z+=(cs*y+sn*x)*v;
+ const l=local(boardedEnemy.o,sw);boardedLocal.set(clamp(l.x,-1.3,1.3),1.88,clamp(l.z,-3.25,3.25));sw.copy(boardedEnemy.o.localToWorld(boardedLocal.clone()));
+ if(x||y)man.bob+=dt*8;
+ for(const crew of boardedEnemy.crew){
+  crew.userData.animate?.(time,false);
+  if(crew===boardedEnemy.captain)continue;
+  const cp=crew.position,dx=boardedLocal.x-cp.x,dz=boardedLocal.z-cp.z,d=Math.hypot(dx,dz)||1;
+  if(d>1.45){cp.x+=dx/d*.9*dt;cp.z+=dz/d*.9*dt;crew.userData.legs[0].rotation.x=Math.sin(time*10+crew.userData.phase)*.48;crew.userData.legs[1].rotation.x=-Math.sin(time*10+crew.userData.phase)*.48;}
+  else if(time>(crew.userData.nextAttack||0)){crew.userData.nextAttack=time+1.8+Math.random()*.5;hp=Math.max(0,hp-7);sound.thud(.3);setNotice('¡Un marinero enemigo te golpeó!',1.4);hud();if(hp<=0){hurt(0);return;}}
+ }
+ if(noticeTimer<=0){$('hint').textContent=swordEquipped?'F · GOLPEAR    J · SALTAR DE VUELTA':'1 · EQUIPAR ESPADA    J · SALTAR DE VUELTA';$('hint').classList.add('show');noticeTimer=.18;}
+}
+function syncAttackButton(){const button=$('attackButton');if(button)button.hidden=!(on&&matchMedia('(pointer:coarse)').matches&&swordEquipped);}
+function toggleSword(){
+ if(!on)return;swordEquipped=!swordEquipped;$('swordSlot').classList.toggle('selected',swordEquipped);$('swordSlot').setAttribute('aria-pressed',String(swordEquipped));$('swordSlot').querySelector('.itemName').textContent='Espada';syncAttackButton();$('hint').textContent=swordEquipped?'Sable equipado · toca Atacar para golpear':'Sable guardado';sound.note(swordEquipped?720:430,{level:.12,last:.35});
+}
+function attackSword(){
+ if(!on)return;
+ if(!swordEquipped){$('hint').textContent='Equipa la espada con el espacio 1 del inventario.';return;}
+ if(swordCooldown>0)return;
+ swordCooldown=.58;swordSwing=.42;sound.thud(.22,560);
+ if(swordPivot){swordPivot.updateMatrixWorld(true);const tip=swordPivot.localToWorld(new THREE.Vector3(0,1.12,0));for(let i=0;i<7;i++)bladeSparks.emit(tip.x,tip.y,tip.z,R(-1.3,1.3),R(.15,1.4),R(-1.3,1.3),R(.14,.3),R(.18,.32));}
+ if(!boardedEnemy)return;
+ const f=boardedEnemy,from=sw.clone(),playerHeading=man.yaw;let target=null,best=3.35;
+ for(const crew of f.crew){if(!crew.visible)continue;const wp=f.o.localToWorld(crew.position.clone()),d=wp.distanceTo(from),bearing=Math.atan2(wp.x-from.x,wp.z-from.z);if(d<best&&Math.abs(angle(bearing-playerHeading))<1.2){best=d;target=crew;}}
+ if(!target){$('hint').textContent='¡Fallaste el golpe! Acércate a la tripulación.';return;}
+ target.userData.hp-=38;target.rotation.x=.18;crewHitFlash(target);const impact=target.localToWorld(new THREE.Vector3(0,1.05,.18));for(let i=0;i<18;i++)bladeSparks.emit(impact.x,impact.y,impact.z,R(-3.5,3.5),R(1,4.5),R(-3.5,3.5),R(.16,.36),R(.22,.48));
+ if(target.userData.hp<=0){
+  const isCaptain=target===f.captain;f.o.remove(target);f.crew=f.crew.filter(c=>c!==target);loot+=1;
+  if(isCaptain){f.captainAlive=false;f.stun=4.5;f.state='sin_capitan';setNotice('¡Capitán neutralizado! La tripulación pierde coordinación.',2.6);}
+  else $('hint').textContent='¡Tripulante fuera de combate!';
+  if(f.crew.length===0){loot+=2;f.captured=true;f.hp=0;if(f.captureBanner)f.captureBanner.visible=true;setNotice('¡BARCO CAPTURADO! La bandera enemiga ha caído.',3.4);life=Math.min(100,life+12);}
+  sound.note(650,{level:.2,last:.45});hud();
+ }else $('hint').textContent=`Golpe acertado · resistencia ${Math.ceil(target.userData.hp)}%`;
+}
+function crewHitFlash(crew){crew.userData.hitUntil=time+.16;crew.traverse(o=>{if(o.isMesh){o.userData.originalMaterial=o.material;o.material=o.material;}});}
+function walk(dt,k){ const x=axisX(k), y=axisY(k), s=Math.sin(man.yaw), c=Math.cos(man.yaw), v=7*dt/Math.max(1,Math.hypot(x,y));
+ sw.x+=(s*y-c*x)*v; sw.z+=(c*y+s*x)*v; solidShips(); const gy=ground(sw.x,sw.z);
+ if(gy<-.2){ land=false; diving=true; o2=40; sw.y=-1; water(true); return; }
+ sw.y=gy+1.7; coins.forEach((q,i)=>{ if(q.visible&&Math.hypot(sw.x-q.position.x,sw.z-q.position.z)<2.2){ q.visible=false; loot+=2; sound.note(784); hud(); } }); collectChests(sw,3.4); if(got>=10){end('¡Tesoro conseguido!',`Eres el terror de los mares. Barcos hundidos: ${sunk}.`);return;}
+ const nearbyRelic=relics.find(r=>!r.found&&Math.hypot(sw.x-r.position.x,sw.z-r.position.z)<4.2);
+ if(nearbyRelic){$('hint').textContent='E · EXAMINAR ALTAR ANTIGUO';$('hint').classList.add('show');noticeTimer=.18;}
+ else if(Math.hypot(sw.x-p.x,sw.z-p.z)<14){$('hint').textContent='J · VOLVER AL BARCO';$('hint').classList.add('show');noticeTimer=.18;}
+ else if(noticeTimer<=0){$('hint').textContent='';$('hint').classList.remove('show');}
+ }
+function hurt(n){ hp-=n; hud(); if(hp<=0){ diving=land=false; fly=null; water(false); end('Has caído',`Recogiste ${got} cofres.`); } }
+function upgrade(){ if(on&&loot>=5&&!away()&&(guns<3||life<100)){ loot-=5; guns=Math.min(3,guns+1); life=Math.min(100,life+30); sound.note(880); hud(); } }
+function swim(dt,k){ const x=axisX(k), y=axisY(k), s=Math.sin(man.yaw), c=Math.cos(man.yaw), cp=Math.cos(man.pitch), v=9*dt/Math.max(1,Math.hypot(x,y));
+ sw.x+=(s*cp*y-c*x)*v; sw.z+=(c*cp*y+s*x)*v; sw.y=clamp(sw.y+(Math.sin(man.pitch)*y+k('Space'))*v,bed(sw.x,sw.z)+1.5,.7); solidShips(); if((sw.y<0)!==wet)water(sw.y<0); 
+ for(const s of isles){ const dx=sw.x-s.x, dz=sw.z-s.z, d=Math.hypot(dx,dz)||1; if(d<s.r*.96&&sw.y>-3){ diving=false; land=true; water(false); sw.y=ground(sw.x,sw.z)+1.7; return; } const m=s.r*1.3; if(d<m&&sw.y<=-3){ sw.x=s.x+dx/d*m; sw.z=s.z+dz/d*m; } }
+ o2=sw.y>-1.5?40:o2-dt; if(o2<=0){ o2=0; hurt(8*dt); }
+ for(const q of pearls) if(q.visible&&q.position.distanceTo(sw)<2.8){ q.visible=false; loot++; o2=Math.min(40,o2+6); sound.note(1046); }
+ for(const cache of deepCaches)if(!cache.found&&cache.position.distanceTo(sw)<3.6){cache.found=true;cache.group.visible=false;deepCachesFound++;loot+=3;o2=Math.min(40,o2+10);sound.note(880,{level:.22,last:.6});setNotice('Cofre del naufragio recuperado · +3 botín',2.8);hud();}
+ const d=shark.position.distanceTo(sw), t=d<30?sw:{x:Math.sin(time*.15)*60,y:-18,z:Math.cos(time*.15)*60}; shark.lookAt(t.x,t.y,t.z); shark.translateZ((d<30?6:5)*dt); if(d<3){ hurt(25); shark.position.x+=40; sound.thud(1); }
+ $('hint').textContent=sw.y>-3&&Math.hypot(sw.x-p.x,sw.z-p.z)<14?'Saca la cabeza, mira al barco y salta (J)':'Busca perlas y cofres de naufragio · O₂ '+Math.ceil(o2)+' s'; hud(); }
+
+// cañones, humo, sonido
+const smoke=createParticles(world,{color:[.6,.55,.5],gravity:-.5,opacity:.6,max:1500});
+const spray=createParticles(world,{color:[.12,.42,.5],gravity:4.8,opacity:.52,max:1100});
+const bladeSparks=createParticles(world,{color:[1,.58,.18],gravity:-2.8,opacity:.88,max:420,drag:2.4});
+const cannonFire=createParticles(world,{color:[1,.27,.035],gravity:-.6,opacity:.92,max:720,drag:2.8});
+const blastRingMat=mat([1,.52,.16],{},{emissive:new THREE.Color(1,.18,.025),emissiveIntensity:2.3,transparent:true,opacity:.82,depthWrite:false,roughness:.38});
+const blastCoreMat=mat([1,.22,.025],{},{emissive:new THREE.Color(1,.09,.005),emissiveIntensity:3.8,transparent:true,opacity:.78,depthWrite:false,roughness:.45});
+const waterBlastMat=mat([.18,.72,.82],{},{emissive:new THREE.Color(.04,.3,.42),emissiveIntensity:1.3,transparent:true,opacity:.58,depthWrite:false,roughness:.22});
+const blastGeo=new THREE.SphereGeometry(1,14,10),ringGeo=new THREE.TorusGeometry(1,.055,7,36),blastEffects=[];
+function cannonBlast(x,y,z,kind='water',strength=1){
+ const root=new THREE.Group();root.position.set(x,y,z);scene.add(root);
+ const core=mesh(blastGeo,blastCoreMat,root);core.scale.setScalar(.05);
+ const ring=mesh(ringGeo,blastRingMat,root);ring.rotation.x=Math.PI/2;ring.scale.setScalar(.18);
+ const splash=mesh(ringGeo,waterBlastMat,root,0,-.1,0);splash.rotation.x=Math.PI/2;splash.scale.setScalar(.12);splash.visible=kind==='water'||kind==='hull';
+ blastEffects.push({root,core,ring,splash,age:0,life:kind==='muzzle'?.32:.82,kind,strength});
+ if(kind!=='muzzle'){
+  puff(x,y,z,kind==='water'?16:26);
+  for(let i=0;i<30*strength;i++){const a=R(0,Math.PI*2),v=R(2.5,9)*strength;cannonFire.emit(x,y,z,Math.cos(a)*v,R(1.4,6.8)*strength,Math.sin(a)*v,R(.12,.34),R(.32,.82));}
+  if(kind==='water'||kind==='hull')for(let i=0;i<(kind==='water'?38:18)*strength;i++){const a=R(0,Math.PI*2),v=R(1.5,7)*strength;spray.emit(x,y,z,Math.cos(a)*v,R(2.5,8)*strength,Math.sin(a)*v,R(.35,.95),R(.45,1.1));}
+  else for(let i=0;i<18*strength;i++){const a=R(0,Math.PI*2),v=R(1,5);cannonFire.emit(x,y,z,Math.cos(a)*v,R(1,4),Math.sin(a)*v,R(.1,.25),R(.25,.55));}
+ }
+}
+function updateBlastEffects(dt){for(let i=blastEffects.length-1;i>=0;i--){const e=blastEffects[i];e.age+=dt;const t=clamp(e.age/e.life,0,1),pulse=Math.sin(Math.PI*t);e.core.scale.setScalar((.18+pulse*1.65)*e.strength);e.core.position.y=.12+pulse*.25;e.ring.scale.setScalar((.16+t*3.3)*e.strength);e.ring.rotation.z+=dt*1.3;e.splash.scale.setScalar((.08+t*3.8)*e.strength);e.splash.position.y=-.08+t*.45;if(e.age>=e.life){scene.remove(e.root);blastEffects.splice(i,1);}}}
+function scatterDebris(shipObject){
+ shipObject.updateMatrixWorld(true);
+ for(let i=0;i<7;i++){
+  const localPos=new THREE.Vector3(R(-1.8,1.8),R(1.4,2.4),R(-3.3,3.3)),pos=shipObject.localToWorld(localPos);
+  const part=mesh(debrisGeometry,wood,scene,pos.x,pos.y,pos.z);part.castShadow=false;part.receiveShadow=false;
+  debris.push({m:part,vx:R(-5,5),vy:R(2,7),vz:R(-5,5),rx:R(-4,4),rz:R(-4,4),life:R(3.5,5.5)});
+ }
+}
+function beginEnemySink(f){
+ if(f.sinking)return;const q=f.o.position;f.sinking={elapsed:0,duration:4.8,baseY:q.y,side:f.side||1};f.state='hundiendose';f.cd=999;
+ cannonBlast(q.x,1.4,q.z,'hull',1.18);puff(q.x,2,q.z,75);scatterDebris(f.o);sound.thud(1.1);
+ for(let i=0;i<38;i++)spray.emit(q.x+R(-3,3),.2,q.z+R(-4,4),R(-2,2),R(2,7),R(-2,2),R(.55,1.25),R(.6,1.4));
+ if(boardedEnemy===f){boardedEnemy=null;fly={x:f.side*2.4,y:7.5,z:0};sw.y=Math.max(sw.y,2.8);}
+}
+function beginPlayerSink(){
+ if(playerSinking)return;playerSinking={elapsed:0,duration:4.8,baseY:wave(p.x,p.z,time),side:1};cannonBlast(p.x,1.4,p.z,'hull',1.25);puff(p.x,2,p.z,90);scatterDebris(me.o);sound.thud(1.2);
+ for(let i=0;i<48;i++)spray.emit(p.x+R(-3,3),.2,p.z+R(-4,4),R(-2,2),R(2,7),R(-2,2),R(.55,1.35),R(.7,1.5));
+ $('hint').textContent='¡El barco se está hundiendo!';
+}
+function updateSinking(dt){
+ if(playerSinking){const s=playerSinking;s.elapsed+=dt;const t=clamp(s.elapsed/s.duration,0,1);me.o.position.y=s.baseY-2.7*t*t;me.o.rotation.z=s.side*(.06+1.05*t);me.o.rotation.x=-.45*t;if(Math.floor(s.elapsed*5)!==Math.floor((s.elapsed-dt)*5))puff(p.x,1,p.z,10);if(s.elapsed>=s.duration){playerSinking=null;end('Barco hundido',`Cofres: ${got} · Reliquias: ${relicsFound} · Tesoros submarinos: ${deepCachesFound} · Barcos hundidos: ${sunk}.`);}}
+ for(let i=foes.length-1;i>=0;i--){const f=foes[i];if(!f.sinking)continue;const s=f.sinking;s.elapsed+=dt;const t=clamp(s.elapsed/s.duration,0,1),q=f.o.position; q.y=s.baseY-2.8*t*t;f.o.rotation.z=s.side*(.08+1.15*t);f.o.rotation.x=-.42*t;if(Math.floor(s.elapsed*4)!==Math.floor((s.elapsed-dt)*4)){puff(q.x,1,q.z,9);for(let n=0;n<5;n++)spray.emit(q.x+R(-2.8,2.8),.1,q.z+R(-3.5,3.5),R(-1.8,1.8),R(1.5,5),R(-1.8,1.8),R(.45,1),R(.5,1.1));}
+  if(s.elapsed>=s.duration){scene.remove(f.o);foes.splice(i,1);sunk++;loot+=3;life=Math.min(100,life+15);sound.note(740,{level:.22,last:.55});hud();}
+ }
+ for(let i=debris.length-1;i>=0;i--){const d=debris[i],q=d.m.position;d.vy-=9.8*dt;q.x+=d.vx*dt;q.y+=d.vy*dt;q.z+=d.vz*dt;d.m.rotation.x+=d.rx*dt;d.m.rotation.z+=d.rz*dt;d.life-=dt;if(q.y<=wave(q.x,q.z,time)+.12||d.life<=0){scene.remove(d.m);debris.splice(i,1);}}
+}
+function updateProjectiles(dt){
+ for(let i=balls.length-1;i>=0;i--){const b=balls[i],q=b.m.position;q.x+=b.vx*dt;q.y+=b.vy*dt;q.z+=b.vz*dt;b.life-=dt;let hit=false,kind='impact';
+  if(b.mine){for(const f of foes){if(f.sinking||f.captured)continue;const localHit=local(f.o,q);if(Math.abs(localHit.x)<3.1&&localHit.z>-5.2&&localHit.z<5.2&&q.y>.25&&q.y<11){hit=true;kind='hull';if(--f.hp<=0)beginEnemySink(f);else{f.stun=.42;for(let n=0;n<10;n++)spray.emit(q.x+R(-1.5,1.5),q.y,q.z+R(-2,2),R(-2,2),R(1,4),R(-2,2),R(.2,.55),R(.35,.7));}break;}}}
+  else{const victim=away()?sw:p,range=away()?3.1:5.5;if(Math.hypot(q.x-victim.x,q.z-victim.z)<range&&q.y<9&&q.y>-.3){hit=true;kind='hull';if(away())hurt(18);else{life-=9;hurt(5);}}}
+  const landY=ground(q.x,q.z),seaY=wave(q.x,q.z,time);if(!hit&&q.y<=seaY+.18){hit=true;kind='water';}else if(!hit&&landY>seaY+.25&&q.y<=landY+.18){hit=true;kind='ground';}
+  if(hit){cannonBlast(q.x,Math.max(.2,q.y),q.z,kind,b.mine?1:.82);scene.remove(b.m);balls.splice(i,1);hud();}
+  else if(b.life<=0||q.y<-32){scene.remove(b.m);balls.splice(i,1);}
+ }
+}
+const sound=createSound(); sound.layer('mar','lowpass',.4,.6); sound.layer('viento','bandpass',.6);
+let muted=false; $('mute').onclick=()=>{muted=sound.mute();$('mute').textContent=muted?'🔇 Silencio':'♫ Sonido';};
+$('pause').onclick=()=>togglePause();
+function togglePause(force){if(!on)return;paused=force===undefined?!paused:!!force;$('panel').hidden=!paused;if(paused){document.exitPointerLock?.();$('head').textContent='Partida en pausa';$('text').textContent='El mar puede esperar. Cuando estés listo, continúa tu aventura.';$('go').textContent='Continuar';$('pause').textContent='▶ Seguir';sound.set('mar',0,380);sound.set('viento',0,700);}else{$('pause').textContent='Ⅱ Pausa';$('panel').hidden=true;}}
+
+const balls=[], foes=[]; const ballG=new THREE.SphereGeometry(.35,10,8);
+function puff(x,y,z,n=14){ for(let i=0;i<n;i++) smoke.emit(x,y,z,R(-3,3),R(0,3),R(-3,3),R(.8,2.2),R(.6,1.6)); }
+function shoot(from,to,mine){ const a=from.position.clone(), l=Math.hypot(to.x-a.x,to.z-a.z)||1; a.x+=(to.x-a.x)/l*6; a.z+=(to.z-a.z)/l*6; const d=Math.hypot(to.x-a.x,to.z-a.z), t=Math.max(.5,d/38), m=mesh(ballG,iron,scene,a.x,3,a.z);
+ balls.push({m,mine,vx:(to.x-a.x)/t,vz:(to.z-a.z)/t,vy:9.8*t/2-1.2/t,life:t+.3}); cannonBlast(a.x,2.5,a.z,'muzzle',.36);puff(a.x,2.5,a.z,5); sound.thud(mine?.7:.4); }
+function spawn(){
+ const a=R(0,6.28),o=ship([.28,.02,.02]),f={o,h:0,hp:4,cd:2.5,state:'approach',crew:[],captainAlive:true,stun:0,bumpAt:0,side:Math.random()<.5?-1:1};
+ o.position.set(p.x+Math.sin(a)*90,0,p.z+Math.cos(a)*90);foes.push(f);addEnemyCrew(f);
+ // Rueda de gobierno para el capitán enemigo.
+ const rw=new THREE.Group();rw.position.set(0,2.42,-2.25);o.add(rw);mesh(new THREE.TorusGeometry(.34,.045,7,18),wood,rw);for(let i=0;i<4;i++)mesh(new THREE.BoxGeometry(.82,.04,.045),wood,rw).rotation.z=i*Math.PI/4;f.wheel=rw;
+ const capturedMat=mat([.035,.28,.22],{},{side:THREE.DoubleSide,emissive:new THREE.Color(.015,.12,.07),emissiveIntensity:.7});
+ const pennant=mesh(new THREE.PlaneGeometry(1.25,.72,5,3),capturedMat,o,.06,11.9,1.45);pennant.visible=false;f.captureBanner=pennant;
+}
+function enemyAI(dt){
+ const target=boardedEnemy?sw:(away()?sw:p);
+ for(const f of foes){
+  if(f.sinking)continue;
+  const q=f.o.position,dx=target.x-q.x,dz=target.z-q.z,d=Math.hypot(dx,dz)||1,bearing=Math.atan2(dx,dz);let desired,speed;
+  if(f===boardedEnemy){f.state=f.captured?'capturado_abordado':'abordado';desired=f.h;speed=0;}
+  else if(f.captured){const escortDx=p.x-q.x,escortDz=p.z-q.z,escortD=Math.hypot(escortDx,escortDz)||1;f.state='escolta';desired=escortD>18?Math.atan2(escortDx,escortDz):f.h;speed=escortD>18?5.2:0;}
+  else if(!f.captainAlive){f.state='sin_capitan';desired=f.h+Math.sin(time*.7)*.32;speed=2.2;f.stun=Math.max(0,f.stun-dt);}
+  else if(d>48){f.state='aproximacion';desired=bearing;speed=10.5;}
+  else if(d<18){f.state='repliegue';desired=bearing+Math.PI+f.side*.24;speed=7.2;}
+  else{f.state='costado';desired=bearing+f.side*Math.PI*.5;speed=5.2;}
+  // Evita acercarse de frente a las islas: rodea el obstáculo antes de corregir el rumbo.
+  for(const isle of isles){const ix=q.x-isle.x,iz=q.z-isle.z,id=Math.hypot(ix,iz)||1,limit=isle.r+25;if(id<limit){const away=Math.atan2(ix,iz),blend=clamp((limit-id)/limit,0,1);desired=desired+angle(away-desired)*blend*.9+f.side*blend*.42;}}
+  // Separación entre navíos rivales para evitar que se apilen.
+  for(const other of foes){if(other===f)continue;const ox=q.x-other.o.position.x,oz=q.z-other.o.position.z,od=Math.hypot(ox,oz)||1;if(od<13)desired+=angle(Math.atan2(ox,oz)-desired)*.55;}
+  f.h+=clamp(angle(desired-f.h),-1.05*dt,1.05*dt);move(f,speed,dt);
+  if(collide(q)){f.h+=f.side*.65;f.o.position.y=wave(q.x,q.z,time);}
+  f.stun=Math.max(0,f.stun-dt);
+  f.crew.forEach(c=>c.userData.animate?.(time,f!==boardedEnemy&&c.userData.role==='crew'));if(f.wheel)f.wheel.rotation.z=Math.sin(time*1.4+f.side)*.12;
+  const range=f.captainAlive&&!f.captured&&f!==boardedEnemy?52:0;f.cd-=dt;
+  if(d<range&&f.cd<=0&&f.stun<=0){f.cd=2.65+Math.random()*.45;shoot(f.o,{x:target.x+R(-2.5,2.5),z:target.z+R(-2.5,2.5)},false);}
+ }
+}
+
+let on=false, paused=false, life=100, got=0, sunk=0, cool=0, spawnIn=20, gear=0, playerSinking=null;
+const debris=[];
+const debrisGeometry=new THREE.BoxGeometry(1.5,.14,.28);
+let hudClock=0;
+function hud(){
+ $('life').textContent=`Casco ${Math.max(0,Math.ceil(life))}%`;
+ $('score').textContent=`Salud ${Math.max(0,Math.ceil(hp))} · Cofres ${got} · Reliquias ${relicsFound} · Cofres hundidos ${deepCachesFound} · Tripulación ${me.crew.length}/4 · Botín ${loot}`; const qm=missions[missionIndex];$('questText').textContent=missionActive?`ENCARGO: ${qm.name} · ${missionProgress(qm)}/${qm.goal}`:`M · Encargo: ${qm.name}`;
+ $('oxygen').hidden=!diving; $('oxygenSeconds').textContent=Math.ceil(o2); $('oxygenFill').style.width=`${clamp(o2/40,0,1)*100}%`;
+ const origin=away()?sw:p; let best=null,dist=Infinity;
+ for(const c of chests)if(c.visible){const d=Math.hypot(c.position.x-origin.x,c.position.z-origin.z);if(d<dist){dist=d;best=c;}}
+ const tag=$('treasure');tag.hidden=!on||!best;
+ if(land){let rbest=null,rd=Infinity;for(const r of relics)if(!r.found){const d=Math.hypot(r.position.x-origin.x,r.position.z-origin.z);if(d<rd){rd=d;rbest=r;}}if(rbest){tag.hidden=false;const b=Math.atan2(rbest.position.x-origin.x,rbest.position.z-origin.z),rel=angle(b-(me.h+man.yaw));tag.textContent=`${rel<-.45?'◀':rel>.45?'▶':'▲'} RELIQUIA · ${Math.round(rd)} m`;}else tag.hidden=true;}
+ else if(diving){let cbest=null,cd=Infinity;for(const c of deepCaches)if(!c.found){const d=c.position.distanceTo(origin);if(d<cd){cd=d;cbest=c;}}if(cbest){tag.hidden=false;const b=Math.atan2(cbest.position.x-origin.x,cbest.position.z-origin.z),rel=angle(b-man.yaw);tag.textContent=`${rel<-.45?'◀':rel>.45?'▶':'▲'} NAUFRAGIO · ${Math.round(cd)} m`;}else tag.hidden=true;}
+ else if(best){const bearing=Math.atan2(best.position.x-origin.x,best.position.z-origin.z), facing=me.h+man.yaw, rel=angle(bearing-facing);const arrow=rel<-.45?'◀':rel>.45?'▶':'▲';tag.textContent=`${arrow} TESORO · ${Math.round(dist)} m`;}
+ const targetOrigin=away()?sw:p, targetFacing=away()?man.yaw:me.h+man.yaw;let aimed=null,aimDist=105;
+ for(const f of foes){if(f.sinking||f.captured)continue;const q=f.o.position,d=Math.hypot(q.x-targetOrigin.x,q.z-targetOrigin.z),bearing=Math.atan2(q.x-targetOrigin.x,q.z-targetOrigin.z);if(d<aimDist&&Math.abs(angle(bearing-targetFacing))<.48){aimed=f;aimDist=d;}}
+ const targetInfo=$('targetInfo');targetInfo.hidden=!on||!aimed; if(aimed){$('targetName').textContent=`RIVAL ${Math.round(aimDist)} m`;$('targetFill').style.width=`${clamp(aimed.hp/4,0,1)*100}%`;}
+}
+function collectChests(at,range){let changed=false;for(const c of chests)if(c.visible&&Math.hypot(c.position.x-at.x,c.position.z-at.z)<range){c.visible=false;got++;if(c.userData.saveId){openedChests.add(c.userData.saveId);changed=true;}[523,659,784].forEach((h,i)=>sound.note(h,{delay:i*.09}));}if(changed)saveWorldProgress();hud();}
+function end(title,msg){ on=false; paused=false; $('pause').textContent='Ⅱ Pausa'; $('treasure').hidden=true; $('oxygen').hidden=true; $('head').textContent=title; $('text').textContent=msg; $('go').textContent='Jugar otra vez'; $('panel').hidden=false; $('pad').hidden=true;$('hotbar').hidden=true;syncAttackButton();$('hint').textContent='';$('hint').classList.remove('show');noticeTimer=0; document.exitPointerLock?.(); }
+$('go').onclick=()=>{ if(paused){togglePause(false);return;} sound.start(); for(const f of foes)scene.remove(f.o);for(const b of balls)scene.remove(b.m);for(const d of debris)scene.remove(d.m);debris.length=0;foes.length=balls.length=0;playerSinking=null; chests.forEach(c=>c.visible=!openedChests.has(c.userData.saveId));relicsFound=0;deepCachesFound=0;relics.forEach(r=>{r.found=false;r.group.visible=true;});deepCaches.forEach(c=>{c.found=false;c.group.visible=true;});touchMove.x=touchMove.y=0;if(stickKnob)stickKnob.style.transform='translate(0,0)'; p.set(0,0,0); me.h=Math.PI; me.v=0; life=100; got=sunk=0; spawnIn=20; paused=false; $('pause').textContent='Ⅱ Pausa'; gear=0;diving=false;land=false;fly=null;boardedEnemy=null;boardedLocal.set(0,1.88,0);swordEquipped=false;swordCooldown=0;swordSwing=0;swordDrawAmount=0;$('swordSlot').classList.remove('selected');$('swordSlot').setAttribute('aria-pressed','false');$('swordSlot').querySelector('.itemName').textContent='Espada';hp=100; hop=hopV=0; coins.forEach(q=>q.visible=true); water(false); loot=0; guns=1; missionIndex=0;missionActive=false;missionDone.fill(false);crewRole=0; pearls.forEach(q=>q.visible=true); Object.assign(man,{x:0,z:-3,yaw:0,pitch:-.08,helm:false}); keys.clear();noticeTimer=0;$('hint').classList.remove('show');on=true;$('hotbar').hidden=false;$('panel').hidden=true;$('treasure').hidden=false;$('go').blur();$('pad').hidden=!matchMedia('(pointer:coarse)').matches;syncAttackButton();hud(); };
+function collide(q){ for(const s of isles){ const dx=q.x-s.x, dz=q.z-s.z, d=Math.hypot(dx,dz), m=s.r+6; if(d<m){ q.x=s.x+dx/d*m; q.z=s.z+dz/d*m; return true; } } return false; }
+const move=(s,v,dt)=>{ s.o.position.x+=Math.sin(s.h)*v*dt; s.o.position.z+=Math.cos(s.h)*v*dt; };
+
+let time=0;
+function step(dt){ time+=dt; updateWorldChunks();
+ for(const s of [me,...foes]){if(s.sinking)continue;const q=s.o.position;q.y=wave(q.x,q.z,time);s.o.rotation.set(Math.sin(time*1.3+q.x)*.03,s.h,Math.sin(time*1.1+q.z)*.05,'YXZ');}
+ if(!on||paused)return;
+ hudClock-=dt;if(hudClock<=0){hudClock=.2;hud();}if(noticeTimer>0){noticeTimer-=dt;if(noticeTimer<=0)$('hint').classList.remove('show');}
+ const k=(...a)=>a.some(c=>keys.has(c))?1:0,x=axisX(k),y=axisY(k);
+ if(!playerSinking){spawnIn-=dt;if(spawnIn<=0&&foes.filter(f=>!f.captured&&!f.sinking).length<3&&foes.filter(f=>f.captured).length<2){spawn();spawnIn=18;}}
+ enemyAI(dt);if(me.crew)me.crew.forEach(c=>{c.userData.animate?.(time,Math.hypot(touchMove.x,touchMove.y)>.15);if(c.userData.assignment==='Reparaciones'&&life<100&&time>(c.userData.repairAt||0)){c.userData.repairAt=time+5;life=Math.min(100,life+1.5);}});bump();
+ swordCooldown=Math.max(0,swordCooldown-dt);swordSwing=Math.max(0,swordSwing-dt);
+ if(boardedEnemy){walkEnemy(dt,k);if(swordEquipped&&k('Space'))attackSword();}
+ else if(fly){soar(dt);}
+ else if(land){walk(dt,k);}
+ else if(diving){swim(dt,k);}
+ else if(!playerSinking){
+  if(hop||hopV){hopV-=12*dt;hop=Math.max(0,hop+hopV*dt);if(!hop)hopV=0;}
+  hp=Math.min(100,hp+2*dt);
+  if(man.helm){me.h-=x*.7*dt;gear=clamp(gear+y*8*dt,0,18);wheel.rotation.z+=x*2*dt;}
+  else{const sn=Math.sin(man.yaw),cs=Math.cos(man.yaw),n=Math.max(1,Math.hypot(x,y)),high=hop>.65,sp=(hop?4.5:2.2)*dt/n;if(high){const ox=man.x+(sn*y-cs*x)*sp,oz=man.z+(cs*y+sn*x)*sp;man.x=ox;man.z=oz;if(!inside({x:ox,z:oz})){const up=hop,vy=hopV;leave();sw.y+=up*1.6;fly={x:0,y:vy*1.6,z:0};}}else{let nx=man.x+(sn*y-cs*x)*sp,nz=clamp(man.z+(cs*y+sn*x)*sp,-3.2,3.9),w=nz>1?1.45*(1-(nz-1)/3.7):1.45;nx=clamp(nx,-w,w);if(![[0,1.4],[0,-1.4],[0,-2.05]].some(([px,pz])=>Math.hypot(nx-px,nz-pz)<.38)){man.x=nx;man.z=nz;}if(x||y)man.bob+=dt*9;}}
+  const navBoost=me.crew.some(c=>c.userData.assignment==='Navegación')?.8:0;me.v=damp(me.v,Math.min(18,gear+navBoost),.8,dt);move(me,me.v,dt);if(collide(p))me.v=damp(me.v,0,4,dt);
+  cool-=dt;if(k('Space')&&cool<=0){cool=.8;const a=me.h+man.yaw;let best=null,d=90;for(const f of foes){if(f.sinking)continue;const q=f.o.position,l=q.distanceTo(p);if(l<d&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-a))<.35){d=l;best=f;}}const to=best?best.o.position:{x:p.x+Math.sin(a)*45,z:p.z+Math.cos(a)*45};const crewCannons=me.crew.filter(c=>c.userData.assignment==='Cañones').length,shots=Math.min(4,guns+crewCannons);for(let n=0;n<shots;n++){const off=(n-(shots-1)/2)*4;shoot(me.o,{x:to.x+Math.cos(a)*off*.6,z:to.z-Math.sin(a)*off*.6},true);}}
+  if(noticeTimer<=0){$('hint').textContent=man.helm?'W/S · VELOCIDAD   A/D · TIMÓN   E · SOLTAR':nearHelm()?'E · TOMAR EL TIMÓN':loot>=5&&(guns<3||life<100)?'R · MEJORAR CAÑONES / REPARAR':'J · SALTAR / DESEMBARCAR';$('hint').classList.toggle('show',!!$('hint').textContent);}
+ }
+ updateProjectiles(dt);
+ updateBlastEffects(dt);
+ updateSinking(dt);
+ if(on&&life<=0&&!playerSinking)beginPlayerSink();
+ collectChests(boardedEnemy?sw:p,boardedEnemy?4:9);
+ if(on&&!playerSinking&&got>=10)end('¡Tesoro conseguido!',`Eres el terror de los mares. Barcos hundidos: ${sunk}.`);
+}
+
+function frame(dt){ if(paused)return; for(const k of chests){ k.rotation.y+=dt*(reducedMotion?.18:1); k.position.y=.6+wave(k.position.x,k.position.z,time); }
+ const seaCenter=away()?sw:p;sea.position.set(seaCenter.x,0,seaCenter.z);if(boardedEnemy&&foes.includes(boardedEnemy)){boardedEnemy.o.updateMatrixWorld();sw.copy(boardedEnemy.o.localToWorld(boardedLocal.clone()));}
+ me.o.updateMatrixWorld();const cam=world.camera;cam.position.set(man.x,3.0+(man.helm?0:Math.sin(man.bob)*.025)+hop,man.z);me.o.localToWorld(cam.position);if(away())cam.position.copy(sw);
+ if(away())cam.quaternion.identity();else cam.quaternion.copy(me.o.quaternion);cam.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(man.pitch,Math.PI+man.yaw,0,'YXZ')));
+ swordDrawAmount=damp(swordDrawAmount,swordEquipped?1:0,13,dt);
+ const swing=swordSwing>0?1-swordSwing/.42:0;
+ // El arma es un objeto de la escena, no un hijo de la cámara: sigue la cámara en espacio mundo.
+ // Así el renderizador de Three.js sí la dibuja en móviles y escritorio.
+ cam.updateMatrixWorld(true);
+ const swordOffset=new THREE.Vector3(.49+Math.sin(time*2.1)*.016,-.46+Math.sin(man.bob)*.035+(1-swordDrawAmount)*.76,-1.30).applyQuaternion(cam.quaternion);
+ swordRig.position.copy(cam.position).add(swordOffset);
+ swordRig.quaternion.copy(cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-.16,-.18,-.24,'XYZ')));
+ swordRig.visible=on&&swordEquipped&&swordDrawAmount>.035&&!diving;
+ swordPivot.position.y=(1-swordDrawAmount)*-.72;
+ swordPivot.rotation.set(-.24-Math.sin(swing*Math.PI)*.98,-.12+Math.sin(swing*Math.PI)*.18,-.24+Math.sin(swing*Math.PI)*1.18);
+ if(boardedEnemy&&foes.includes(boardedEnemy)){boardedEnemy.o.updateMatrixWorld();sw.copy(boardedEnemy.o.localToWorld(boardedLocal.clone()));} if(cam.fov!==72){cam.fov=72;cam.updateProjectionMatrix();}
+ under.visible=diving;
+ for(const b of islandBatches){const c=b.userData.cullCenter||b.position,r=b.userData.cullRadius||0,dx=cam.position.x-c.x,dz=cam.position.z-c.z,dist=Math.max(0,Math.hypot(dx,dz)-r);if(b.userData.lod==='near')b.visible=dist<560;else if(b.userData.lod==='far')b.visible=dist>=500&&dist<1650;else b.visible=dist<1320;}
+ for(const ch of worldChunks.values()){const dx=ch.root.userData.cullCenterX-cam.position.x,dz=ch.root.userData.cullCenterZ-cam.position.z;const streamReach=CHUNK_SIZE*(CHUNK_RADIUS+.65);ch.root.visible=dx*dx+dz*dz<streamReach*streamReach;ch.caves.visible=diving&&ch.root.visible;} if(diving){deepCaches.forEach((c,i)=>{if(!c.found){c.group.rotation.y+=dt*.18;c.group.position.y=c.baseY+Math.sin(time*1.7+i)*.24;}}); world.sun.castShadow=false; school.forEach((f,i)=>{ const c=centers[f.c], a=f.a+time*.5; dum.position.set(c[0]+Math.cos(a)*f.r,c[1]+f.y,c[2]+Math.sin(a)*f.r); dum.rotation.set(0,-a,0); dum.scale.setScalar(1); dum.updateMatrix(); fish.setMatrixAt(i,dum.matrix); }); fish.instanceMatrix.needsUpdate=true; fish.computeBoundingSphere();
+ for(const chunk of underwaterChunks){const dx=chunk.userData.cullCenterX-cam.position.x,dz=chunk.userData.cullCenterZ-cam.position.z,reach=chunk.userData.cullRadius+(chunk.boundingSphere?.radius??0);chunk.visible=dx*dx+dz*dz<reach*reach;}
+ } else world.sun.castShadow=true; world.shadowAt(away()?sw:p); coins.forEach(q=>q.rotation.set(1.57,0,time*2)); smoke.update();spray.update();bladeSparks.update();cannonFire.update();sound.set('mar',.25,380); sound.set('viento',on?me.v*.006:.03,700); }
+// Sable 3D de abordaje: geometría real dentro de la escena, sincronizada con la cámara.
+// Hoja curva de acero, bisel, canal central, guarda de latón, empuñadura envuelta y mano visible.
+const swordRig=new THREE.Group(),swordPivot=new THREE.Group();swordRig.add(swordPivot);scene.add(swordRig);
+const sleeveMat=pbrMat([.055,.105,.17],'cloth',{roughness:.95,normalStrength:.3,aoIntensity:.4}),cuffMat=pbrMat([.78,.53,.24],'metal',{metalness:.86,roughness:.32,normalStrength:.2,aoIntensity:.45}),handMat=skinMat,
+      bladeMat=pbrMat([.63,.76,.82],'metal',{metalness:.94,roughness:.24,normalStrength:.26,aoIntensity:.42}),edgeMat=pbrMat([.88,.94,.96],'metal',{metalness:.96,roughness:.2,normalStrength:.18,aoIntensity:.35}),rubyMat=mat([.42,.025,.018],{},{metalness:.42,roughness:.2});
+// Antebrazo y puño.
+const forearmGroup=new THREE.Group();forearmGroup.position.set(.22,-.35,.12);forearmGroup.rotation.z=-.48;swordPivot.add(forearmGroup);
+const forearm=mesh(new THREE.CylinderGeometry(.13,.19,.72,10),sleeveMat,forearmGroup,0,-.25,0);forearm.rotation.z=-.18;
+mesh(new THREE.CylinderGeometry(.145,.145,.13,10),cuffMat,forearmGroup,0,.08,0);
+for(let i=0;i<3;i++){const seam=mesh(new THREE.TorusGeometry(.145,.012,6,16),cuffMat,forearmGroup,0,.025+i*.035,0);seam.rotation.x=Math.PI/2;}
+// Empuñadura con cuero oscuro y vueltas claras.
+const grip=mesh(new THREE.CylinderGeometry(.052,.062,.39,10),wood,swordPivot,0,-.12,0);grip.rotation.z=-.035;
+for(let i=0;i<6;i++){const wrap=mesh(new THREE.TorusGeometry(.057,.012,6,14),cuffMat,swordPivot,0,-.29+i*.057,0);wrap.rotation.x=Math.PI/2;}
+mesh(new THREE.SphereGeometry(.095,10,8),gold,swordPivot,0,-.36,0);
+const pommelGem=mesh(new THREE.OctahedronGeometry(.065,1),rubyMat,swordPivot,0,-.39,.035);pommelGem.rotation.z=.2;
+// Guarda curva tipo cesta con extremos esféricos y quillons hacia delante.
+const guardCurve=new THREE.CatmullRomCurve3([new THREE.Vector3(-.28,.02,.02),new THREE.Vector3(-.27,.15,.015),new THREE.Vector3(-.16,.22,-.005),new THREE.Vector3(0,.24,-.025),new THREE.Vector3(.16,.22,-.005),new THREE.Vector3(.27,.15,.015),new THREE.Vector3(.28,.02,.02)]);
+mesh(new THREE.TubeGeometry(guardCurve,28,.032,8,false),cuffMat,swordPivot);
+mesh(new THREE.BoxGeometry(.37,.065,.085),gold,swordPivot,0,.045,0);
+for(const x of [-.28,.28])mesh(new THREE.SphereGeometry(.052,8,7),gold,swordPivot,x,.02,.02);
+// Hoja ancha, afilada y ligeramente curvada: no es un plano ni un icono.
+const bladeShape=new THREE.Shape();bladeShape.moveTo(-.075,0);bladeShape.lineTo(.075,0);bladeShape.quadraticCurveTo(.145,.32,.15,.68);bladeShape.quadraticCurveTo(.14,1.04,.055,1.42);bladeShape.quadraticCurveTo(.03,1.49,0,1.52);bladeShape.quadraticCurveTo(-.035,1.42,-.065,1.1);bladeShape.quadraticCurveTo(-.105,.58,-.075,0);
+const bladeGeo=new THREE.ExtrudeGeometry(bladeShape,{depth:.065,bevelEnabled:true,bevelSegments:3,steps:1,bevelSize:.018,bevelThickness:.018});
+mesh(bladeGeo,bladeMat,swordPivot,0,.205,-.032);
+// Canal central y filo luminoso para que la hoja se lea claramente en pantalla.
+mesh(new THREE.BoxGeometry(.018,.9,.012),edgeMat,swordPivot,.008,.72,.038);
+mesh(new THREE.BoxGeometry(.012,.84,.009),cuffMat,swordPivot,-.052,.67,.039);
+// Mano rodeando la empuñadura, con nudillos y dedos separados.
+const palm=mesh(new THREE.SphereGeometry(.135,12,9),handMat,swordPivot,.015,-.245,.105);palm.scale.set(.92,1.08,.84);
+for(let i=0;i<4;i++){const finger=mesh(new THREE.CapsuleGeometry(.034,.13,4,7),handMat,swordPivot,-.09+i*.052,-.155,.175);finger.rotation.z=-.18+i*.105;finger.rotation.x=.08;}
+const thumb=mesh(new THREE.CapsuleGeometry(.04,.15,4,7),handMat,swordPivot,.132,-.245,.105);thumb.rotation.z=.78;thumb.rotation.x=-.18;
+for(let i=0;i<3;i++){const knuckle=mesh(new THREE.SphereGeometry(.028,7,6),handMat,swordPivot,-.07+i*.052,-.095,.19);}
+swordRig.scale.setScalar(.78);swordRig.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});swordRig.visible=false;
+
+world.ready().then(()=>{document.documentElement.dataset.pbr='ready';}).catch(e=>{console.warn('No se pudieron cargar algunos mapas PBR; se conservarán los materiales base.',e);document.documentElement.dataset.pbr='fallback';});
+hud(); world.run({step,frame});

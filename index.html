@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mar de Calaveras — Mundo abierto PBR</title>
+<meta name="claude:search" content="Aventura pirata 3D de mundo abierto procedural: navegación, abordajes, islas, cuevas submarinas, misiones y materiales PBR.">
+<style>
+:root{
+  --brass:#c99d55;
+  --brass-hi:#f2d28b;
+  --brass-lo:#6a4b1f;
+  --wood:#211610;
+  --wood-2:#322117;
+  --glass:rgba(10,20,28,.76);
+  --glass-hi:rgba(18,34,46,.88);
+  --ink:#f7ebd2;
+  --ink-dim:#cbb99a;
+  --danger:#c94d38;
+  --gold:#f0b84e;
+  --aqua:#4ad6e6;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#241c2d;color:var(--ink);font:600 16px/1.35 Georgia,serif;user-select:none;-webkit-tap-highlight-color:transparent}
+canvas{width:100%;height:100%;display:block}
+svg.ico{width:22px;height:22px;display:block;flex:none;pointer-events:none}
+svg.ico-sm{width:16px;height:16px;display:block;flex:none;pointer-events:none}
+
+/* HUD superior */
+#hud{
+  position:fixed;top:calc(10px + env(safe-area-inset-top));left:12px;right:214px;
+  display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-start;
+  font:700 12px/1.2 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;letter-spacing:.02em;
+  text-shadow:0 1px 6px rgba(0,0,0,.8);pointer-events:none;z-index:5;min-width:0
+}
+#hud span{
+  background:linear-gradient(180deg,rgba(24,36,44,.84),rgba(12,19,24,.82));
+  border:1px solid rgba(201,157,85,.45);
+  box-shadow:inset 0 1px 0 rgba(255,232,184,.18),0 4px 14px rgba(0,0,0,.32);
+  border-radius:10px;padding:7px 11px;backdrop-filter:blur(8px);min-width:0;color:var(--ink)
+}
+#life{border-color:rgba(240,184,78,.65)!important;color:var(--brass-hi)!important}
+#score{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+
+/* Indicador de tesoro */
+#treasure{
+  position:fixed;top:calc(54px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+  font:800 11px/1 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--brass-hi);
+  background:linear-gradient(180deg,rgba(46,31,18,.82),rgba(18,14,12,.82));
+  border:1px solid rgba(240,184,78,.48);
+  box-shadow:inset 0 1px 0 rgba(255,232,184,.22),0 6px 18px rgba(0,0,0,.35);
+  border-radius:999px;padding:7px 14px;text-align:center;white-space:nowrap;pointer-events:none;
+  text-shadow:0 1px 6px #000;z-index:6
+}
+
+/* Aviso lateral de encargo */
+#questText{
+  position:fixed;left:12px;top:calc(104px + env(safe-area-inset-top));z-index:6;
+  max-width:236px;padding:7px 10px;border-radius:9px;
+  background:linear-gradient(90deg,rgba(24,18,14,.78),rgba(12,22,28,.56));
+  border:1px solid rgba(201,157,85,.34);border-left:3px solid var(--brass);
+  color:var(--brass-hi);font:700 10px/1.3 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  letter-spacing:.04em;pointer-events:none;backdrop-filter:blur(6px)
+}
+
+/* Aviso lateral discreto de barco rival */
+#targetInfo{
+  position:fixed;right:12px;left:auto;top:calc(104px + env(safe-area-inset-top));
+  width:132px;padding:6px 8px;border-radius:9px;
+  background:linear-gradient(180deg,rgba(40,18,16,.8),rgba(16,12,12,.76));
+  border:1px solid rgba(201,77,56,.5);border-right:3px solid var(--danger);
+  font:800 10px/1.1 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;letter-spacing:.08em;
+  text-align:center;z-index:6;pointer-events:none;backdrop-filter:blur(6px);color:#ffd7cf
+}
+#targetTrack{height:6px;margin-top:6px;border-radius:9px;background:rgba(255,255,255,.16);overflow:hidden;border:1px solid rgba(255,255,255,.12)}
+#targetFill{display:block;height:100%;width:100%;background:linear-gradient(90deg,#b43f2d,#f3b95f);border-radius:9px;transition:width .15s linear}
+
+/* Barra de oxígeno */
+#oxygen{
+  position:fixed;left:50%;bottom:calc(94px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  width:min(260px,68vw);padding:9px 12px;border-radius:11px;
+  background:linear-gradient(180deg,rgba(8,30,44,.86),rgba(5,18,28,.86));
+  border:1px solid rgba(74,214,230,.5);
+  box-shadow:0 6px 20px rgba(0,0,0,.38);
+  font:800 11px/1 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;letter-spacing:.14em;
+  text-align:center;pointer-events:none;color:#d6f8ff;z-index:8
+}
+#oxygenTrack{height:7px;margin-top:7px;background:rgba(255,255,255,.18);border-radius:20px;overflow:hidden}
+#oxygenFill{display:block;height:100%;width:100%;background:linear-gradient(90deg,#25b8cc,#aef8ff);border-radius:20px;transition:width .15s linear}
+
+/* Botones superiores */
+#topbuttons{
+  position:fixed;right:12px;top:calc(10px + env(safe-area-inset-top));
+  display:flex;gap:6px;z-index:12;align-items:center
+}
+button{
+  font:inherit;border:1px solid rgba(201,157,85,.5);border-radius:10px;
+  padding:12px 22px;background:var(--glass);color:var(--ink);cursor:pointer;
+  transition:transform .09s ease,border-color .15s ease,box-shadow .15s ease,background .15s ease
+}
+button:hover:not(:disabled){border-color:var(--brass-hi);background:var(--glass-hi)}
+button:active:not(:disabled){transform:translateY(1px) scale(.96)}
+button:disabled{opacity:.42;cursor:not-allowed}
+button:focus-visible{outline:2px solid var(--brass-hi);outline-offset:2px}
+#topbuttons button{
+  display:inline-flex;align-items:center;gap:5px;min-height:40px;min-width:40px;
+  justify-content:center;
+  font:700 12px/1 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;padding:8px 11px;
+  background:linear-gradient(180deg,rgba(28,36,44,.84),rgba(14,20,26,.84));
+  color:var(--ink);border:1px solid rgba(201,157,85,.48);
+  box-shadow:inset 0 1px 0 rgba(255,232,184,.18),0 4px 12px rgba(0,0,0,.32);
+  backdrop-filter:blur(8px);white-space:nowrap
+}
+
+/* Panel principal (inicio / pausa / fin) */
+#panel{
+  position:fixed;left:6vw;right:6vw;bottom:calc(8vh + env(safe-area-inset-bottom));
+  max-width:27em;z-index:20;
+  background:linear-gradient(155deg,rgba(33,22,16,.92),rgba(16,23,30,.9) 62%,rgba(42,24,20,.88));
+  border:1.5px solid rgba(201,157,85,.62);
+  border-radius:18px;padding:24px 26px;backdrop-filter:blur(14px);
+  box-shadow:inset 0 1px 0 rgba(255,232,184,.25),0 22px 60px rgba(0,0,0,.55);
+  text-shadow:0 1px 8px rgba(0,0,0,.6)
+}
+#panel::before{
+  content:"";position:absolute;inset:6px;border-radius:12px;
+  border:1px solid rgba(242,210,139,.14);pointer-events:none
+}
+#panel h1{
+  font-size:clamp(36px,7.5vw,66px);margin:0 0 10px;color:var(--brass-hi);
+  letter-spacing:.01em;text-shadow:0 3px 18px rgba(0,0,0,.55),0 0 28px rgba(240,184,78,.2);
+  line-height:1.03
+}
+#panel p{margin:0 0 18px;line-height:1.5;color:#f3e4c8;font:500 15px/1.5 system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+#go{
+  display:inline-flex;align-items:center;justify-content:center;min-height:48px;min-width:152px;
+  padding:13px 30px;border-radius:10px;
+  background:linear-gradient(180deg,#f0cf84,#c89543 56%,#996b26);
+  color:#24140a;border:1.5px solid #ffe4a3;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 20px rgba(0,0,0,.42);
+  font:800 16px/1 Georgia,serif;letter-spacing:.05em;text-transform:uppercase;text-shadow:none
+}
+#go:hover{background:linear-gradient(180deg,#f8dda0,#d5a24d 56%,#aa782d)}
+
+/* Aviso contextual */
+#hint{
+  position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  font:700 11px/1.2 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;letter-spacing:.05em;
+  background:rgba(12,20,27,.72);border:1px solid rgba(201,157,85,.32);border-radius:999px;
+  padding:6px 13px;width:max-content;max-width:min(76vw,460px);
+  opacity:0;transition:opacity .2s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  text-align:center;text-shadow:0 1px 6px #000;pointer-events:none;z-index:7;color:var(--ink)
+}
+#hint.show{opacity:.92}
+
+/* Retícula central discreta (oculta cuando está el panel abierto) */
+#aim{
+  position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:14px;height:14px;pointer-events:none;opacity:.55;z-index:4
+}
+#aim::before,#aim::after{content:"";position:absolute;background:var(--brass-hi);border-radius:2px;box-shadow:0 0 4px #000}
+#aim::before{left:6px;top:0;width:2px;height:14px}
+#aim::after{left:0;top:6px;width:14px;height:2px}
+body:has(#panel:not([hidden])) #aim{opacity:0}
+
+/* Hotbar centrada inferior (inventario: 1 sable, 2-4 reservados) */
+#hotbar{
+  position:fixed;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  display:flex;gap:7px;z-index:9;align-items:flex-end;pointer-events:auto
+}
+#hotbar .slot{
+  position:relative;width:58px;height:64px;padding:4px 3px;border-radius:11px;
+  background:linear-gradient(180deg,rgba(26,20,16,.84),rgba(11,18,24,.88));
+  border:1.5px solid rgba(201,157,85,.42);
+  box-shadow:inset 0 1px 0 rgba(255,232,184,.16),0 6px 16px rgba(0,0,0,.38);
+  color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  backdrop-filter:blur(8px);font:700 9px/1 system-ui,-apple-system,"Segoe UI",Arial,sans-serif
+}
+#hotbar .slot.empty{opacity:.6;background:rgba(12,18,24,.5);border-style:dashed;border-color:rgba(201,157,85,.28)}
+#hotbar .slot.selected{
+  border:2px solid var(--brass-hi);
+  background:linear-gradient(180deg,rgba(98,64,28,.9),rgba(42,26,14,.92));
+  box-shadow:0 0 18px rgba(240,184,78,.38),inset 0 1px 0 rgba(255,240,200,.35)
+}
+#hotbar .slot .key{position:absolute;left:5px;top:4px;font-size:9px;color:var(--brass-hi);opacity:.85}
+#hotbar .slot .glyph{display:grid;place-items:center;height:24px;color:var(--ink)}
+#hotbar .slot .itemName{font-size:9px;white-space:nowrap;letter-spacing:.02em;color:var(--ink-dim)}
+#hotbar .slot.selected .itemName{color:var(--brass-hi)}
+
+/* Controles táctiles (mantiene joystick abajo-izquierda y Saltar en su anclaje histórico) */
+#pad button{
+  position:fixed;touch-action:none;padding:0;width:54px;height:54px;
+  bottom:calc(20px + env(safe-area-inset-bottom));
+  display:grid;place-items:center;border-radius:50%;
+  background:linear-gradient(180deg,rgba(28,36,44,.84),rgba(12,18,24,.88));
+  color:var(--ink);border:1.5px solid rgba(201,157,85,.58);
+  box-shadow:inset 0 1px 0 rgba(255,232,184,.22),0 6px 16px rgba(0,0,0,.42);
+  backdrop-filter:blur(8px);z-index:10;
+  font:800 13px/1 system-ui,-apple-system,"Segoe UI",Arial,sans-serif
+}
+#pad button:active{
+  transform:scale(.92);border-color:var(--brass-hi);
+  background:linear-gradient(180deg,rgba(98,64,28,.9),rgba(38,24,12,.92))
+}
+#pad button[data-k="Space"]{border-color:rgba(240,148,72,.78);color:#ffd59e}
+#pad button#attackButton{border-color:rgba(242,210,139,.88);background:linear-gradient(180deg,rgba(122,42,32,.88),rgba(54,18,14,.92));color:#ffe9c2}
+#pad button[data-k="KeyJ"]{border-color:rgba(130,214,226,.72);color:#d8f8ff}
+#pad button .btnTag{position:absolute;bottom:4px;font:800 7px/1 system-ui,sans-serif;letter-spacing:.04em;opacity:.75;color:var(--brass-hi)}
+
+/* Joystick analógico abajo-izquierda */
+#joystick{
+  position:fixed;left:17px;bottom:calc(18px + env(safe-area-inset-bottom));
+  width:136px;height:136px;border-radius:50%;z-index:10;touch-action:none;
+  display:grid;place-items:center;
+  background:radial-gradient(circle,rgba(201,157,85,.08) 0 42%,rgba(14,22,28,.46) 43% 100%);
+  border:1.5px solid rgba(201,157,85,.42);
+  box-shadow:inset 0 0 24px rgba(0,0,0,.38),0 6px 18px rgba(0,0,0,.28);
+  backdrop-filter:blur(5px)
+}
+#joystickRing{position:absolute;inset:15px;border-radius:50%;border:1px dashed rgba(242,210,139,.28)}
+#joystickKnob{
+  width:58px;height:58px;border-radius:50%;
+  background:radial-gradient(circle at 35% 28%,rgba(255,244,214,.9),rgba(196,152,82,.82) 45%,rgba(38,28,20,.96) 100%);
+  border:1.5px solid rgba(255,232,184,.72);
+  box-shadow:0 5px 16px rgba(0,0,0,.48);pointer-events:none;will-change:transform
+}
+
+#loadError{
+  position:fixed;left:5vw;right:5vw;top:50%;transform:translateY(-50%);z-index:30;
+  max-width:34em;margin:auto;padding:18px 20px;border-radius:14px;
+  background:rgba(35,18,18,.95);border:1.5px solid #ff9b7b;color:#fff2e8;
+  font:600 14px/1.5 system-ui,Arial,sans-serif;text-align:left;white-space:pre-wrap
+}
+[hidden]{display:none!important}
+
+/* Responsivo móvil retrato y compacto */
+@media(max-width:600px){
+  #joystick{width:124px;height:124px;left:12px;bottom:calc(14px + env(safe-area-inset-bottom))}
+  #joystickKnob{width:54px;height:54px}
+  #hud{top:calc(56px + env(safe-area-inset-top));left:8px;right:8px;font-size:10px;gap:4px}
+  #hud span{padding:6px 8px;border-radius:8px}
+  #life{flex:0 0 auto}
+  #score{flex:1 1 100%;width:100%}
+  #topbuttons{right:7px;gap:4px}
+  #topbuttons button{font-size:11px;padding:7px 9px;min-height:38px;min-width:38px}
+  #treasure{top:calc(108px + env(safe-area-inset-top));font-size:10px;padding:6px 12px}
+  #questText{top:calc(154px + env(safe-area-inset-top));left:8px;max-width:48vw;font-size:9px;padding:5px 8px}
+  #targetInfo{top:calc(154px + env(safe-area-inset-top));right:8px;width:108px;font-size:9px}
+  #panel{left:5vw;right:5vw;bottom:calc(10vh + env(safe-area-inset-bottom));padding:20px}
+  #panel p{font-size:13.5px}
+  #hint{font-size:10px;bottom:calc(214px + env(safe-area-inset-bottom));max-width:72vw}
+  #hotbar{gap:5px;bottom:calc(8px + env(safe-area-inset-bottom))}
+  #hotbar .slot{width:52px;height:58px}
+  #oxygen{bottom:calc(78px + env(safe-area-inset-bottom));width:min(240px,68vw)}
+}
+@media(max-width:600px) and (orientation:portrait){
+  #hotbar{bottom:calc(140px + env(safe-area-inset-bottom))}
+  #oxygen{bottom:calc(208px + env(safe-area-inset-bottom))}
+  #hint{bottom:calc(270px + env(safe-area-inset-bottom));max-width:74vw}
+}
+@media(max-height:460px) and (orientation:landscape){
+  #hud{flex-wrap:nowrap;font-size:10.5px;gap:5px;right:218px}
+  #hud span{padding:6px 9px;white-space:nowrap}
+  #treasure{top:calc(52px + env(safe-area-inset-top));font-size:10px;padding:6px 12px}
+  #questText{top:calc(88px + env(safe-area-inset-top));font-size:9px;padding:5px 8px}
+  #panel{left:50%;right:auto;bottom:50%;transform:translate(-50%,50%);width:min(540px,88vw);padding:16px 20px}
+  #panel h1{font-size:32px;margin-bottom:6px}
+  #panel p{font-size:12.5px;margin-bottom:12px}
+  #go{min-height:42px;padding:10px 24px;font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+</style></head><body>
+<canvas id="view"></canvas>
+<div id="hud"><span id="life"></span><span id="score"></span></div>
+<div id="treasure" hidden></div>
+<div id="questText">Q · Encargo: Carta del corsario</div>
+<div id="targetInfo" hidden><span id="targetName">BARCO RIVAL</span><div id="targetTrack"><i id="targetFill"></i></div></div>
+<div id="oxygen" hidden>OXÍGENO <b id="oxygenSeconds">40</b>s<div id="oxygenTrack"><i id="oxygenFill"></i></div></div>
+<div id="panel"><h1 id="head">Mar de Calaveras</h1><p id="text">El océano esconde riquezas, ruinas y naufragios. Explora las islas, recupera reliquias, bucea por tesoros hundidos, aborda barcos rivales y captura sus cubiertas.<br><br>Móvil: joystick para moverte, arrastra para mirar. PC: WASD + ratón · E: timón/interactuar · J: saltar/abordar · 1: espada · F: atacar · Espacio: cañones · P: pausa.</p><button id="go">Zarpar</button></div>
+<div id="topbuttons">
+  <button id="mute" aria-label="Silenciar o activar sonido">♫ Sonido</button>
+  <button id="pause" aria-label="Pausar partida">Ⅱ Pausa</button>
+  <button id="full" aria-label="Pantalla completa"><svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+<div id="aim" aria-hidden="true"></div>
+<div id="hint"></div>
+
+<div id="hotbar" hidden aria-label="Inventario">
+  <button class="slot" id="swordSlot" aria-label="Equipar o guardar espada, tecla 1" aria-pressed="false">
+    <span class="key">1</span>
+    <span class="glyph"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 4c-4.5 1-8.5 4.2-11.2 8.8l3.4 3.4C15.8 13.5 19 9.5 20 5l-1-1z" fill="rgba(160,200,220,.35)"/><path d="M6.5 13.5l4 4" stroke="#f2d28b" stroke-width="2.4"/><path d="M4.5 19.5l3.5-3.5" stroke="#c99d55" stroke-width="2.6"/><circle cx="4" cy="20" r="1.5" fill="#f2d28b" stroke="none"/></svg></span>
+    <span class="itemName">Espada</span>
+  </button>
+  <div class="slot empty" aria-label="Espacio de objeto vacío 2"><span class="key">2</span><span class="glyph"><svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v12M6 12h12"/></svg></span><span class="itemName">Vacío</span></div>
+  <div class="slot empty" aria-label="Espacio de objeto vacío 3"><span class="key">3</span><span class="glyph"><svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v12M6 12h12"/></svg></span><span class="itemName">Vacío</span></div>
+  <div class="slot empty" aria-label="Espacio de objeto vacío 4"><span class="key">4</span><span class="glyph"><svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v12M6 12h12"/></svg></span><span class="itemName">Vacío</span></div>
+</div>
+
+<div id="pad" hidden>
+  <div id="joystick" role="application" aria-label="Joystick para moverte"><div id="joystickRing"></div><div id="joystickKnob"></div></div>
+  <button data-k="Space" aria-label="Disparar cañones" style="right:12px"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c2 3.2 5 5.2 5 9a5 5 0 1 1-10 0c0-2.1 1.1-3.8 2.2-5 .3 1.8 1.4 2.5 2.1 2.8-.1-2.5.4-4.7.7-6.8z" fill="rgba(255,168,76,.45)"/></svg></button>
+  <button data-k="KeyF" id="attackButton" aria-label="Atacar con espada" title="Atacar" hidden style="right:12px;margin-bottom:64px"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 4l-9.5 9.5M14 5l5-1-1 5M6 14l4 4M4.5 19.5l3.2-3.2"/></svg></button>
+  <button data-k="KeyE" aria-label="Interactuar o usar timón" style="right:74px;margin-bottom:64px"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8"/></svg></button>
+  <button data-k="KeyJ" aria-label="Saltar o abordar" title="Saltar" style="right:74px"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5"/></svg></button>
+  <button data-k="KeyR" aria-label="Mejorar barco" style="right:136px"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16l6-6 6 6M6 11l6-6 6 6"/></svg><span class="btnTag">R</span></button>
+  <button data-k="KeyM" aria-label="Encargos" style="right:12px;bottom:calc(150px + env(safe-area-inset-bottom))"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M8 9h7M8 13h7M8 17h4"/></svg></button>
+  <button data-k="KeyH" aria-label="Contratar marinero" style="right:74px;bottom:calc(150px + env(safe-area-inset-bottom))"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="8" r="3.2"/><path d="M3.5 19c0-3 2.7-5.2 6-5.2s6 2.2 6 5.2M18 8v6M15 11h6"/></svg></button>
+  <button data-k="KeyC" aria-label="Personalizar barco" style="right:136px;bottom:calc(150px + env(safe-area-inset-bottom))"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5.5" r="2.2"/><path d="M12 7.7V20M8.5 11h7M5 14a7 7 0 0 0 14 0"/></svg></button>
+  <button data-k="KeyG" aria-label="Asignar funciones a la tripulación" style="right:198px;bottom:calc(150px + env(safe-area-inset-bottom))"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c0-2.8 2.5-4.8 5.5-4.8s5.5 2 5.5 4.8"/><circle cx="16.5" cy="9.5" r="2.3"/><path d="M15.5 14.3c2.4.2 4.5 1.8 4.5 4.2"/></svg></button>
+</div>
+
+<div id="loadError" hidden></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+<script type="module">import('./game.js').catch(e=>{console.error(e);const box=document.getElementById('loadError');box.hidden=false;box.textContent='No se pudo iniciar Mar de Calaveras.\n\n'+String(e?.stack||e);document.getElementById('text').textContent='No se pudo iniciar el juego 3D.'})</script>
+</body></html>
