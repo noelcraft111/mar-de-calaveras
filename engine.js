@@ -31,17 +31,20 @@ export const PALETTES = {
   night: { sun: [-.4, .42, -.8],   sunColor: [.58, .74, 1], power: 2.6, zenith: [.010, .019, .046], horizon: [.055, .095, .15], glow: [.11, .15, .21], ground: [.03, .045, .07], haze: .00045, hazeHeight: 180, exposure: 1.3, shade: [.97, 1, 1.04], stars: 1 },
 };
 const SKY = /* glsl */`
-uniform vec3 uSun,uSunCol,uZenith,uHorizon,uGlow,uGround; uniform float uTime,uHaze,uHazeH;
+uniform vec3 uSun,uMoon,uSunCol,uMoonCol,uZenith,uHorizon,uGlow,uGround; uniform float uTime,uHaze,uHazeH,uDay,uStorm;
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float vnoise(vec2 p){ vec2 i=floor(p),f=p-i; f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y); }
 float fbm(vec2 p){ float s=0.,a=.5; for(int i=0;i<5;i++){ s+=a*vnoise(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=.5; } return s; }
 // The light of the sky in direction d. Everything asks this one function.
-vec3 skyLight(vec3 d){ float y=max(d.y,0.), s=max(dot(d,uSun),0.), low=exp(-y*3.2);
-  vec3 c=mix(uZenith,uHorizon,exp(-y*5.2)); return c+uGlow*(.30*pow(s,5.)+.55*pow(s,28.)+1.1*pow(s,260.))*mix(.45,1.,low); }
+vec3 skyLight(vec3 d){ float y=max(d.y,0.), s=max(dot(d,uSun),0.)*smoothstep(-.08,.12,uSun.y), m=max(dot(d,uMoon),0.)*smoothstep(-.08,.12,uMoon.y), low=exp(-y*3.2);
+  vec3 c=mix(uZenith,uHorizon,exp(-y*5.2));
+  c+=uGlow*(.30*pow(s,5.)+.55*pow(s,28.)+1.1*pow(s,260.))*mix(.45,1.,low);
+  c+=uMoonCol*(.10*pow(m,10.)+.22*pow(m,48.))*mix(.35,1.,low)*(1.-uDay*.75);
+  return c; }
 // Haze lies low: thick in the valleys, thin on the heights. It takes the colour of the sky behind it, so land melts into sky with no seam.
 vec3 haze(vec3 c, vec3 p, vec3 eye){ vec3 v=p-eye; float d=length(v); vec3 r=v/max(d,1e-3);
   float k=r.y*d/uHazeH, t=abs(k)>1e-3?(1.-exp(-clamp(k,-30.,30.)))/k:1., a=1.-exp(-d*uHaze*exp(-clamp(eye.y/uHazeH,-1.,8.))*t);
-  a=max(a,smoothstep(5200.,7800.,d)); return mix(c,skyLight(normalize(vec3(r.x,max(r.y,.015),r.z))),clamp(a,0.,1.)); }`;
+  a=max(a,smoothstep(5200.,7800.,d)); return mix(c,skyLight(normalize(vec3(r.x,max(r.y,.015),r.z))),clamp(a,0.,1.)); }`
 
 // ---------- the world ----------
 export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
@@ -50,7 +53,21 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.NoToneMapping;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .2, far);
   const v3 = a => new THREE.Vector3(...a), sunDir = v3(P.sun).normalize();
-  const uniforms = { uSun: { value: sunDir }, uSunCol: { value: v3(P.sunColor).multiplyScalar(P.power / Math.PI) }, uZenith: { value: v3(P.zenith) }, uHorizon: { value: v3(P.horizon) }, uGlow: { value: v3(P.glow) }, uGround: { value: v3(P.ground) }, uTime: { value: 0 }, uHaze: { value: P.haze }, uHazeH: { value: P.hazeHeight } };
+  const uniforms = {
+    uSun: { value: sunDir },
+    uMoon: { value: sunDir.clone().negate() },
+    uSunCol: { value: v3(P.sunColor).multiplyScalar(P.power / Math.PI) },
+    uMoonCol: { value: new THREE.Vector3(.42, .56, .88) },
+    uZenith: { value: v3(P.zenith) },
+    uHorizon: { value: v3(P.horizon) },
+    uGlow: { value: v3(P.glow) },
+    uGround: { value: v3(P.ground) },
+    uTime: { value: 0 },
+    uHaze: { value: P.haze },
+    uHazeH: { value: P.hazeHeight },
+    uDay: { value: palette === 'night' ? 0 : palette === 'noon' ? 1 : .45 },
+    uStorm: { value: 0 },
+  };
 
   // Any three.js material becomes part of the world here. Give it GLSL to add at the usual places:
   // vars (both stages), vertex (edit `transformed`), color (edit `diffuseColor.rgb`), normal (edit view-space `normal`), rough, light (edit `outgoingLight`).
@@ -79,16 +96,87 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   function texture(url, { repeat = true, sharp = 8 } = {}) { const t = new THREE.Texture(); t.wrapS = t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; t.anisotropy = Math.min(sharp, renderer.capabilities.getMaxAnisotropy()); t.minFilter = THREE.LinearMipmapLinearFilter; loading.push(loader.loadAsync(url).then(i => { t.image = i.image; t.needsUpdate = true; renderer.initTexture(t); })); return t; }
 
   // Sky: drawn last, only where nothing else is.
+  // Sky: animated volumetric cloud layers, day/night sun & moon, stars.
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { ...uniforms, uStars: { value: P.stars }, uClouds: { value: P.clouds ?? 1 } },
     vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.); gl_Position=p.xyww; }',
     fragmentShader: `varying vec3 vD; uniform float uStars,uClouds; ${SKY}
-    void main(){ vec3 d=normalize(vD), c=skyLight(d); float s=dot(d,uSun), up=smoothstep(.015,.16,d.y);
-      vec2 q=d.xz/(d.y+.16); // high thin cloud, combed one way by the wind, brighter toward the sun
-      vec2 cq=vec2(q.x*.55+q.y*.2,q.y*1.9)+uTime*.004+fbm(q*1.1)*.9; float n=fbm(cq)+.10*(fbm(cq*vec2(5.,3.)+3.)-.5), edge=fbm(cq+normalize(uSun.xz-d.xz+1e-3)*.11), k=smoothstep(.46,.82,n)*up*uClouds*smoothstep(1.,.35,d.y);
-      c=mix(c,uHorizon*.8+uGlow*(.12+.75*pow(max(s,0.),6.))+uSunCol*(.03+.5*clamp((n-edge)*2.2,0.,.4)*(.25+pow(max(s,0.),3.))),k*.66);
-      if(uStars>0.){ vec2 g=vec2(atan(d.z,d.x)*160.,asin(clamp(d.y,-1.,1.))*160.), i=floor(g); float h=h21(i); vec2 o=vec2(h21(i+7.),h21(i+13.))*.6+.2; c+=step(.985,h)*smoothstep(.16,.0,length((g-i-o)*vec2(cos(asin(d.y)),1.)))*uStars*(.4+3.*h21(i+3.))*smoothstep(.0,.25,d.y)*(1.-k); }
-      c+=uSunCol*9.*smoothstep(.99985,.99993,s)*(1.-k*.6);
-      gl_FragColor=vec4(d.y<0.?mix(c,uGround,smoothstep(0.,-.25,d.y)):c,1.); }` }));
+    float cloudDensity(vec2 p, float h){
+      vec2 wind = vec2(uTime * (.010 + uStorm * .018), uTime * .0045);
+      vec2 q = p * (1.0 + h * .45) + wind + vec2(h * 1.9, -h * 1.3);
+      float base = fbm(q * .95);
+      float detail = fbm(q * 2.8 - wind * .65);
+      float cover = mix(.54, .34, uStorm);
+      float d = smoothstep(cover, cover + .34, base * .78 + detail * .28);
+      return d * (1.0 - abs(h - .42) * 1.15);
+    }
+    void main(){
+      vec3 d = normalize(vD), c = skyLight(d);
+      float s = dot(d, uSun), m = dot(d, uMoon);
+      float sunUp = smoothstep(-.035, .045, uSun.y);
+      float moonUp = smoothstep(-.035, .045, uMoon.y);
+      float night = clamp(1.0 - smoothstep(-.06, .18, uSun.y), 0., 1.);
+      float starsVis = max(uStars, night);
+
+      // Sol: se oculta al bajar del horizonte.
+      if (sunUp > 0.001) {
+        float sunDisc = smoothstep(.99968, .99988, s);
+        float sunHalo = pow(max(s, 0.), 96.) * .65;
+        c += (uSunCol * (sunDisc * 10.0 + sunHalo)) * sunUp * (1.0 - uStorm * .7);
+      }
+
+      // Luna: disco procedural con cráteres y halo suave.
+      if (moonUp > 0.001) {
+        vec3 moonRight = normalize(cross(vec3(0., 1., 0.), uMoon + vec3(1e-4, 0., 0.)));
+        vec3 moonUpV = cross(uMoon, moonRight);
+        vec2 mp = vec2(dot(d - uMoon, moonRight), dot(d - uMoon, moonUpV)) * 58.0;
+        float mr = length(mp);
+        float moonDisc = 1.0 - smoothstep(.86, 1.02, mr);
+        float craters = .82 + .18 * fbm(mp * 2.6 + 3.1) - .14 * smoothstep(.18, .48, fbm(mp * 5.2 - 1.4));
+        float limb = sqrt(max(1.0 - mr * mr, 0.));
+        float moonHalo = pow(max(m, 0.), 260.) * .95 + pow(max(m, 0.), 42.) * .18;
+        c += (uMoonCol * (moonDisc * craters * (.65 + .65 * limb) * 3.4 + moonHalo)) * moonUp * (night * .95 + .15) * (1.0 - uStorm * .65);
+      }
+
+      // Estrellas nocturnas.
+      if (starsVis > 0.001 && d.y > 0.0) {
+        vec2 g = vec2(atan(d.z, d.x) * 165., asin(clamp(d.y, -1., 1.)) * 165.);
+        vec2 i = floor(g);
+        float h = h21(i);
+        vec2 o = vec2(h21(i + 7.), h21(i + 13.)) * .6 + .2;
+        float twinkle = .72 + .28 * sin(uTime * (1.5 + h * 4.) + h * 40.);
+        c += step(.983, h) * smoothstep(.17, .0, length((g - i - o) * vec2(cos(asin(d.y)), 1.))) * starsVis * (.4 + 2.8 * h21(i + 3.)) * twinkle * smoothstep(.0, .24, d.y) * (1.0 - uStorm * .85);
+      }
+
+      // Nubes volumétricas ligeras (6 capas con autosombreado y silver lining).
+      float up = smoothstep(.02, .20, d.y);
+      if (up > 0.001 && uClouds > 0.001) {
+        vec3 accCol = vec3(0.);
+        float trans = 1.0;
+        vec3 keyDir = uSun.y > 0.0 ? uSun : uMoon;
+        vec3 keyCol = uSun.y > 0.0 ? (uSunCol * .32 + uGlow * .55) : (uMoonCol * .48);
+        float silver = pow(max(dot(d, keyDir), 0.), 6.);
+        vec2 proj = d.xz / (d.y + .18);
+        for (int layer = 0; layer < 6; layer++) {
+          float h = float(layer) / 5.0;
+          float dens = cloudDensity(proj * (1.25 - h * .14), h) * uClouds;
+          if (dens > .01) {
+            float shadow = cloudDensity(proj * (1.25 - h * .14) + keyDir.xz * .09, min(h + .18, 1.));
+            float lightAmt = clamp(1.0 - shadow * 1.15, .18, 1.0);
+            vec3 baseShade = mix(uHorizon * .32, uHorizon * .88 + uZenith * .18, h * .65 + lightAmt * .35);
+            vec3 stormTint = mix(vec3(1.), vec3(.42, .48, .58), uStorm * .72);
+            vec3 col = (baseShade + keyCol * (lightAmt * .72 + silver * (1.0 - dens * .55) * .9)) * stormTint;
+            float alpha = clamp(dens * .44 * (1.0 + uStorm * .25), 0., .72);
+            accCol += trans * col * alpha;
+            trans *= (1.0 - alpha);
+            if (trans < .04) break;
+          }
+        }
+        float cloudFade = up * (1.0 - smoothstep(.18, 1.0, d.y)) * smoothstep(0., .12, d.y);
+        c = c * mix(1.0, trans, cloudFade) + accCol * cloudFade;
+      }
+
+      gl_FragColor = vec4(d.y < 0. ? mix(c, uGround, smoothstep(0., -.25, d.y)) : c, 1.);
+    }` }));
   sky.frustumCulled = false; sky.renderOrder = 100; scene.add(sky);
   { // the same sky, blurred, as light from all round
     const s = new THREE.Scene(), m = sky.clone(); m.material = sky.material.clone(); m.material.uniforms.uSunCol.value = new THREE.Vector3(); m.material.vertexShader = 'varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }'; m.scale.setScalar(10); s.add(m);
@@ -113,10 +201,30 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   const finish = pass(`uniform sampler2D t,b; uniform vec3 sunAt,shade; uniform float exposure,bloom,shafts,vignette,grain,saturation,speed,fade,sharp,contrast,time,wide;
     float dice(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
     vec3 tone(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
-    void main(){ vec2 m=vUv-.5; vec3 c; float r=length(m*vec2(1.,1./wide)), k=speed*smoothstep(.3,.7,r)*.026, o=dice(gl_FragCoord.xy+time*61.);
-      if(k>.0008){ c=vec3(0.); for(int i=0;i<8;i++) c+=texture2D(t,vUv-m*k*(float(i)+o)/8.).rgb; c/=8.; } else c=texture2D(t,vUv).rgb;
+    float luma(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
+    vec3 sampleFXAA(sampler2D tex, vec2 uv, vec2 px){
+      vec3 cM=texture2D(tex,uv).rgb;
+      vec3 cNW=texture2D(tex,uv+vec2(-px.x,-px.y)).rgb;
+      vec3 cNE=texture2D(tex,uv+vec2( px.x,-px.y)).rgb;
+      vec3 cSW=texture2D(tex,uv+vec2(-px.x, px.y)).rgb;
+      vec3 cSE=texture2D(tex,uv+vec2( px.x, px.y)).rgb;
+      float lM=luma(cM), lNW=luma(cNW), lNE=luma(cNE), lSW=luma(cSW), lSE=luma(cSE);
+      float lMin=min(lM,min(min(lNW,lNE),min(lSW,lSE)));
+      float lMax=max(lM,max(max(lNW,lNE),max(lSW,lSE)));
+      if(lMax-lMin < max(.0312, lMax*.125)) return cM;
+      vec2 dir=vec2(-((lNW+lNE)-(lSW+lSE)), ((lNW+lSW)-(lNE+lSE)));
+      float dirReduce=max((lNW+lNE+lSW+lSE)*.03125,.0078125);
+      float rcpDirMin=1./(min(abs(dir.x),abs(dir.y))+dirReduce);
+      dir=clamp(dir*rcpDirMin,vec2(-6.),vec2(6.))*px;
+      vec3 rgbA=.5*(texture2D(tex,uv+dir*(1./3.-.5)).rgb+texture2D(tex,uv+dir*(2./3.-.5)).rgb);
+      vec3 rgbB=rgbA*.5+.25*(texture2D(tex,uv-dir*.5).rgb+texture2D(tex,uv+dir*.5).rgb);
+      float lB=luma(rgbB);
+      return (lB<lMin||lB>lMax)?rgbA:rgbB;
+    }
+    void main(){ vec2 m=vUv-.5, p=1./vec2(textureSize(t,0)); vec3 c; float r=length(m*vec2(1.,1./wide)), k=speed*smoothstep(.3,.7,r)*.026, o=dice(gl_FragCoord.xy+time*61.);
+      if(k>.0008){ c=vec3(0.); for(int i=0;i<8;i++) c+=texture2D(t,vUv-m*k*(float(i)+o)/8.).rgb; c/=8.; } else c=sampleFXAA(t,vUv,p);
       if(!(dot(c,c)<1e8)) c=vec3(.5);
-      { vec2 p=1./vec2(textureSize(t,0)); vec3 a=texture2D(t,vUv+vec2(p.x,0.)).rgb,b2=texture2D(t,vUv-vec2(p.x,0.)).rgb,d=texture2D(t,vUv+vec2(0.,p.y)).rgb,e=texture2D(t,vUv-vec2(0.,p.y)).rgb, lo=min(min(a,b2),min(d,e)), hi=max(max(a,b2),max(d,e)); c=clamp(c+(c*4.-a-b2-d-e)*sharp,min(lo,c),max(hi,c)); }
+      { vec3 a=texture2D(t,vUv+vec2(p.x,0.)).rgb,b2=texture2D(t,vUv-vec2(p.x,0.)).rgb,d=texture2D(t,vUv+vec2(0.,p.y)).rgb,e=texture2D(t,vUv-vec2(0.,p.y)).rgb, lo=min(min(a,b2),min(d,e)), hi=max(max(a,b2),max(d,e)); c=clamp(c+(c*4.-a-b2-d-e)*(sharp*.55),min(lo,c),max(hi,c)); }
       c+=texture2D(b,vUv).rgb*bloom;
       if(sunAt.z>0.){ vec2 s=(sunAt.xy-vUv)*.72; vec3 a=vec3(0.); float w=1.; for(int i=0;i<14;i++){ a+=min(texture2D(b,vUv+s*(float(i)+o)/14.).rgb,vec3(3.))*w; w*=.93; } c+=a/14.*shafts*sunAt.z; }
       c*=exposure*(1.-vignette*smoothstep(.25,.85,r)); float l=dot(c,vec3(.25,.65,.1)); c=mix(vec3(l),c,saturation); c*=mix(shade,vec3(1.),smoothstep(.0,.55,l));
@@ -148,7 +256,8 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
     renderer.setRenderTarget(hdr); renderer.render(scene, camera); let src = hdr.texture, w = W, h = H;
     mips.forEach((m, i) => { down.uniforms.t.value = src; down.uniforms.px.value.set(1 / w, 1 / h); down.uniforms.first.value = i ? 0 : 1; show(down, m); src = m.texture; w = m.width; h = m.height; });
     for (let i = ups.length - 1; i >= 0; i--) { const b = i === ups.length - 1 ? mips[i + 1] : ups[i + 1]; up.uniforms.t.value = mips[i].texture; up.uniforms.b.value = b.texture; up.uniforms.px.value.set(1 / b.width, 1 / b.height); show(up, ups[i]); }
-    at.copy(sunDir).multiplyScalar(5000).add(camera.position).project(camera); const u = finish.uniforms, f = camera.getWorldDirection(new THREE.Vector3()).dot(sunDir);
+    const activeSun = uniforms.uSun.value;
+    at.copy(activeSun).multiplyScalar(5000).add(camera.position).project(camera); const u = finish.uniforms, f = camera.getWorldDirection(new THREE.Vector3()).dot(activeSun) * smooth(-.04, .12, activeSun.y);
     u.t.value = hdr.texture; u.b.value = ups[0].texture; u.sunAt.value.set(at.x * .5 + .5, at.y * .5 + .5, smooth(.35, .8, f)); u.wide.value = camera.aspect; u.time.value = uniforms.uTime.value % 7; for (const k in look) u[k].value = look[k]; show(finish, null);
   }
   addEventListener('resize', resize); resize();
