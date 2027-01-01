@@ -223,6 +223,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   // ---------- quality: measured, never guessed from the device's name ----------
   const RUNGS = [[.55, 2, 1024], [.7, 2, 1024], [.85, 2, 2048], [1, 4, 2048], [1.35, 4, 4096], [1.75, 4, 4096], [2, 4, 4096]]; // pixels per CSS pixel, MSAA, shadow map
   const small = matchMedia('(hover: none) and (pointer: coarse)').matches; let began = false, rung = small ? 1 : 4, wait = 4, good = 0, bad = 0, aaSamples = 0, cloudsEnabled = true; const late = [];
+  try { if(localStorage.getItem('quality-default-v2')!=='1'){localStorage.removeItem('quality');localStorage.setItem('quality-default-v2','1');} } catch {}
   try { const k = localStorage.getItem('quality'); if (k !== null) rung = clamp(+k || 0, 0, RUNGS.length - 1); } catch {}
   function resize() {
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, [s, rungSamples, shadow] = RUNGS[rung], samples = aaSamples, k = Math.min(s * (small ? 1.7 : 1), Math.max(1, devicePixelRatio), Math.sqrt(5.2e6 / (w * h))) * (+canvas.dataset.scale || 1);
