@@ -75,7 +75,8 @@ function ship(sailColor){
  rope([-1.7,1.9,1.4],[0,11.5,1.4]); rope([1.7,1.9,1.4],[0,11.5,1.4]);
  // Cofre de cubierta, cabos enrollados y faroles de popa.
  const crate=mesh(new THREE.BoxGeometry(.7,.55,.7),wood,s,-.72,2.08,-2.75); crate.rotation.y=.25;
- const ropeCoil=mesh(new THREE.TorusGeometry(.28,.055,7,20),gold,s,.72,2.1,-2.75); ropeCoil.rotation.x=Math.PI/2;
+ // Tres vueltas de cabo apoyadas sobre la cubierta: sustituyen el anillo dorado que parecía flotar.
+ for(let i=0;i<3;i++){const coil=mesh(new THREE.TorusGeometry(.27-i*.035,.038,8,28),wood,s,.72,1.84+i*.038,-2.75);coil.rotation.x=Math.PI/2;}
  const lamp=mat([.95,.42,.12],{},{emissive:new THREE.Color(1,.22,.045),emissiveIntensity:2.4});
  for(const side of [-1,1]){const stem=mesh(new THREE.BoxGeometry(.06,.52,.06),iron,s,side*1.25,2.65,-3.2);const light=mesh(new THREE.SphereGeometry(.13,10,8),lamp,s,side*1.25,2.88,-3.2);}
  // Pequeña bandera pirata en el mástil de proa.
@@ -111,7 +112,10 @@ function pirateModel(role='crew',coat=[.12,.22,.34]){
   mesh(new THREE.BoxGeometry(.2,.12,.3),bootMat,legRig,0,-.39,.06);
   const arm=new THREE.Group(); arm.position.set(side*.28,1.02,0); root.add(arm); arms.push(arm);
   const limb=mesh(new THREE.CylinderGeometry(.075,.095,.48,6),coatMaterial,arm,0,-.19,0); limb.rotation.z=side*-.17;
-  mesh(new THREE.SphereGeometry(.085,7,6),skinMat,arm,0,-.42,.015);
+  // Palma y dedos separados para que la mano no sea una esfera lisa.
+  const palm=mesh(new THREE.SphereGeometry(.071,9,7),skinMat,arm,0,-.405,.035);palm.scale.set(.92,.78,.72);
+  for(let f=0;f<4;f++){const finger=mesh(new THREE.CapsuleGeometry(.018,.052,3,6),skinMat,arm,-.048+f*.032,-.447,.085);finger.rotation.z=-.12+f*.07;finger.rotation.x=.18;}
+  const thumb=mesh(new THREE.CapsuleGeometry(.02,.075,3,6),skinMat,arm,.066,-.405,.045);thumb.rotation.z=.72;thumb.rotation.x=-.2;
  }
  mesh(new THREE.SphereGeometry(.205,9,7),skinMat,root,0,1.34,0);
  mesh(new THREE.SphereGeometry(.21,8,6),hatMat,root,0,1.5,0).scale.set(1.3,.28,1.2);
@@ -668,7 +672,16 @@ function step(dt){ time+=dt; updateWorldChunks();
   if(hop||hopV){hopV-=12*dt;hop=Math.max(0,hop+hopV*dt);if(!hop)hopV=0;}
   hp=Math.min(100,hp+2*dt);
   if(man.helm){me.h-=x*.7*dt;gear=clamp(gear+y*8*dt,0,18);wheel.rotation.z+=x*2*dt;}
-  else{const sn=Math.sin(man.yaw),cs=Math.cos(man.yaw),n=Math.max(1,Math.hypot(x,y)),high=hop>.65,sp=(hop?4.5:2.2)*dt/n;if(high){const ox=man.x+(sn*y-cs*x)*sp,oz=man.z+(cs*y+sn*x)*sp;man.x=ox;man.z=oz;if(!inside({x:ox,z:oz})){const up=hop,vy=hopV;leave();sw.y+=up*1.6;fly={x:0,y:vy*1.6,z:0};}}else{let nx=man.x+(sn*y-cs*x)*sp,nz=clamp(man.z+(cs*y+sn*x)*sp,-3.2,3.9),w=nz>1?1.45*(1-(nz-1)/3.7):1.45;nx=clamp(nx,-w,w);if(![[0,1.4],[0,-1.4],[0,-2.05]].some(([px,pz])=>Math.hypot(nx-px,nz-pz)<.38)){man.x=nx;man.z=nz;}if(x||y)man.bob+=dt*9;}}
+  else{const sn=Math.sin(man.yaw),cs=Math.cos(man.yaw),n=Math.max(1,Math.hypot(x,y)),high=hop>.65,sp=(hop?4.5:2.2)*dt/n;if(high){const ox=man.x+(sn*y-cs*x)*sp,oz=man.z+(cs*y+sn*x)*sp;man.x=ox;man.z=oz;if(!inside({x:ox,z:oz})){const up=hop,vy=hopV;leave();sw.y+=up*1.6;fly={x:0,y:vy*1.6,z:0};}}else{let nx=man.x+(sn*y-cs*x)*sp,nz=clamp(man.z+(cs*y+sn*x)*sp,-3.2,3.9),w=nz>1?1.45*(1-(nz-1)/3.7):1.45;nx=clamp(nx,-w,w);const blocked=(ax,az)=>{
+   if([[0,1.4],[0,-1.4],[0,-2.05]].some(([px,pz])=>Math.hypot(ax-px,az-pz)<.38))return true;
+   // Colisión ampliada por el radio del jugador: caja de cubierta y rollo de cabo.
+   if(ax>-1.25&&ax<-.19&&az>-3.28&&az<-2.22)return true;
+   if(Math.hypot(ax-.72,az+2.75)<.53)return true;
+   return false;
+  };
+  if(!blocked(nx,nz)){man.x=nx;man.z=nz;}
+  else{if(!blocked(nx,man.z))man.x=nx;if(!blocked(man.x,nz))man.z=nz;}
+  if(x||y)man.bob+=dt*9;}}
   const navBoost=me.crew.some(c=>c.userData.assignment==='Navegación')?.8:0;me.v=damp(me.v,Math.min(18,gear+navBoost),.8,dt);move(me,me.v,dt);if(collide(p))me.v=damp(me.v,0,4,dt);
   cool-=dt;if(k('Space')&&cool<=0){cool=.8;tutoShot=true;const a=me.h+man.yaw;let best=null,d=90;for(const f of foes){if(f.sinking)continue;const q=f.o.position,l=q.distanceTo(p);if(l<d&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-a))<.35){d=l;best=f;}}const to=best?best.o.position:{x:p.x+Math.sin(a)*45,z:p.z+Math.cos(a)*45};const crewCannons=me.crew.filter(c=>c.userData.assignment==='Cañones').length,shots=Math.min(4,guns+crewCannons);for(let n=0;n<shots;n++){const off=(n-(shots-1)/2)*4;shoot(me.o,{x:to.x+Math.cos(a)*off*.6,z:to.z-Math.sin(a)*off*.6},true);}}
   if(noticeTimer<=0){$('hint').textContent=man.helm?'W/S · VELOCIDAD   A/D · TIMÓN   E · SOLTAR':nearHelm()?'E · TOMAR EL TIMÓN':loot>=5&&(guns<3||life<100)?'R · MEJORAR CAÑONES / REPARAR':'J · SALTAR / DESEMBARCAR';$('hint').classList.toggle('show',!!$('hint').textContent);}
@@ -885,8 +898,8 @@ function guide(el,rel,d,name){
 }
 // --- Extras: sonido, día/noche, tormentas, buceo, artillero y menús ---
 {
-const U=world.uniforms, base=['uSunCol','uZenith','uHorizon','uGlow','uGround'].map(k=>[U[k].value,U[k].value.clone()]), swell0=SWELL.map(w=>w[4]);
-const sun0=world.sun.intensity, torch=new THREE.PointLight(0xff9a3c,0,55,1.4); scene.add(torch);
+const swell0=SWELL.map(w=>w[4]);
+const torch=new THREE.PointLight(0xffa347,0,32,2.1); torch.castShadow=false; torchLight=torch; scene.add(torch);
 
 let sea_t=0,creak=0,gunCool=0,lastLoot=null,sails=+localStorage.getItem('sails')||0,bub=0;
 // Diseño del diario (misiones y mejoras)
@@ -926,11 +939,14 @@ addEventListener('keydown',e=>{if(e.code==='KeyG'&&!$('gunBtn').hidden)$('gunBtn
 extraStep=dt=>{
  // Reloj compartido: un día dura 8 min y hay tormenta 1 min de cada 5
  const ear=away()?sw:p; sound.ear.x=ear.x;sound.ear.z=ear.z;sound.ear.yaw=man.yaw;
- const now=Date.now()/1000, day=clamp(.5+Math.cos(now/240*Math.PI*2),0,1), s=now%300, storm=clamp(Math.min(s-240,300-s)/12,0,1);
- const light=(.06+.94*day)*(1-storm*.55); world.sun.intensity=sun0*light;
- const lit=hands.includes('torch')&&!diving; torch.intensity=lit?(torchRaise>0?260:130)*(.9+Math.random()*.2):0; torch.distance=torchRaise>0?90:55; torch.position.set(ear.x+Math.sin(man.yaw)*2,(away()?sw.y:7)+1,ear.z+Math.cos(man.yaw)*2);
+ // Un ciclo de ocho minutos, ligado al reloj simulado del juego y no a la hora del teléfono.
+ const dayProgress=(time%480)/480, stormPhase=time%300;
+ const storm=clamp(Math.min(stormPhase-240,300-stormPhase)/12,0,1);
+ world.setDayCycle(dayProgress,storm);
+ const lit=hands.includes('torch')&&!diving;
+ torch.intensity=lit?(torchRaise>0?92:56)*(.92+Math.sin(time*23)*.045+Math.sin(time*37)*.025):0;
+ torch.distance=torchRaise>0?38:27;
  document.body.classList.toggle('dv',diving);
- base.forEach(([v,o])=>v.copy(o).multiplyScalar(light)); scene.environmentIntensity=light;
  SWELL.forEach((w,i)=>w[4]=swell0[i]*(1+storm*1.4));
  if(!on||paused)return;
  gunCool-=dt; const net=NET.link, coop=net?.mode==='coop';
@@ -953,12 +969,33 @@ extraStep=dt=>{
 };
 }
 // --- Manos (derecha e izquierda), antorcha e islas con más detalle ---
+let torchLight=null;
 const torchRig=new THREE.Group(); let torchRaise=0, isleWait=0; const decor=new Map();
-{ const wood=pbrMat([.2,.09,.03],'wood',{roughness:.9}), cloth=new THREE.MeshStandardMaterial({color:0x4a2c14,roughness:1}), skin=new THREE.MeshStandardMaterial({color:0xb9825a,roughness:.7});
- mesh(new THREE.CylinderGeometry(.035,.045,.62,8),wood,torchRig); mesh(new THREE.CylinderGeometry(.075,.06,.14,8),cloth,torchRig,0,.34,0);
- mesh(new THREE.SphereGeometry(.085,10,8),skin,torchRig,0,-.12,0);
- for(const [c,s,y] of [[0xff5a12,1,.5],[0xffd23a,.6,.47]])mesh(new THREE.ConeGeometry(.09*s,.3*s,8),new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:.9}),torchRig,0,y,0).name='flame';
- scene.add(torchRig); torchRig.visible=false; }
+{
+ const wood=pbrMat([.24,.105,.035],'wood',{roughness:.88,normalStrength:.55}),
+       sleeve=pbrMat([.075,.12,.18],'cloth',{roughness:.96,normalStrength:.32,aoIntensity:.4}),
+       brass=pbrMat([.72,.43,.16],'metal',{metalness:.82,roughness:.34}),
+       skin=new THREE.MeshStandardMaterial({color:0xb9825a,roughness:.72});
+ // Mango de roble con virola metálica y cesta protectora.
+ mesh(new THREE.CylinderGeometry(.036,.048,.66,10),wood,torchRig,0,-.015,0);
+ mesh(new THREE.CylinderGeometry(.043,.043,.055,10),brass,torchRig,0,.30,0);
+ mesh(new THREE.CylinderGeometry(.082,.095,.12,10),brass,torchRig,0,.385,0);
+ for(let i=0;i<4;i++){const a=i*Math.PI/2,prong=mesh(new THREE.CylinderGeometry(.009,.014,.21,6),brass,torchRig,Math.cos(a)*.078,.51,Math.sin(a)*.078);prong.rotation.z=Math.cos(a)*-.16;prong.rotation.x=Math.sin(a)*.16;}
+ const rim=mesh(new THREE.TorusGeometry(.09,.014,7,18),brass,torchRig,0,.44,0);rim.rotation.x=Math.PI/2;
+ // Antebrazo con manga y puño de cuero.
+ const forearm=mesh(new THREE.CapsuleGeometry(.105,.36,5,9),sleeve,torchRig,0,-.48,.055);forearm.rotation.z=.10;
+ mesh(new THREE.CylinderGeometry(.116,.116,.095,10),brass,torchRig,0,-.245,.05);
+ // Palma rodeando el mango; cuatro dedos y pulgar claramente diferenciados.
+ const palm=mesh(new THREE.SphereGeometry(.12,12,9),skin,torchRig,0,-.105,.13);palm.scale.set(.9,.82,.72);
+ for(let i=0;i<4;i++){const finger=mesh(new THREE.CapsuleGeometry(.027,.105,4,7),skin,torchRig,-.085+i*.055,-.105,.205);finger.rotation.z=-.17+i*.105;finger.rotation.x=.12;}
+ const thumb=mesh(new THREE.CapsuleGeometry(.034,.13,4,7),skin,torchRig,.13,-.17,.14);thumb.rotation.z=.82;thumb.rotation.x=-.22;
+ // Llama en capas: núcleo claro, cuerpo ámbar y borde rojizo animado.
+ const outer=new THREE.Mesh(new THREE.ConeGeometry(.095,.34,10),new THREE.MeshBasicMaterial({color:0xff6a1a,transparent:true,opacity:.94,depthWrite:false}));outer.position.set(0,.62,0);outer.name='flame';torchRig.add(outer);
+ const inner=new THREE.Mesh(new THREE.ConeGeometry(.052,.25,9),new THREE.MeshBasicMaterial({color:0xffe18a,transparent:true,opacity:.98,depthWrite:false}));inner.position.set(0,.60,.012);inner.name='flame';torchRig.add(inner);
+ const core=new THREE.Mesh(new THREE.SphereGeometry(.036,9,7),new THREE.MeshBasicMaterial({color:0xfff6c8,transparent:true,opacity:.95,depthWrite:false}));core.position.set(0,.52,.012);core.scale.set(.72,1.5,.72);core.name='flame';torchRig.add(core);
+ const glow=new THREE.Mesh(new THREE.SphereGeometry(.18,10,8),new THREE.MeshBasicMaterial({color:0xff8a32,transparent:true,opacity:.12,depthWrite:false}));glow.position.set(0,.58,0);glow.scale.set(.8,1.45,.8);glow.name='flame';torchRig.add(glow);
+ scene.add(torchRig); torchRig.visible=false;
+}
 const slot=$('hotbar').children[1]; slot.outerHTML='<button class="slot" id="torchSlot" aria-label="Antorcha, tecla 2"><span class="key">2</span><span class="glyph" style="font-size:22px">🔥</span><span class="itemName">Antorcha</span></button>';
 function toggleTorch(){ if(!on)return; const i=hands.indexOf('torch'); if(i>=0)hands[i]=null; else { const free=hands.indexOf(null); if(free>=0)hands[free]='torch'; } syncHands(); sound.note(520,{level:.1,last:.3}); }
 $('torchSlot').onclick=toggleTorch; addEventListener('keydown',e=>{if(e.code==='Digit2'||e.code==='KeyT')toggleTorch();});
@@ -972,9 +1009,16 @@ function syncHands(){
  for(const n of [0,1]){const b=$('hand'+n),it=hands[n];b.hidden=!on||!it;const key=it+n;if(it&&b.dataset.k!==key){b.dataset.k=key;b.innerHTML='<b>'+(it==='sword'?'⚔':'🔥')+'</b>'+(it==='sword'?'Atacar':'Levantar')+'<br>'+(n?'izq.':'der.');}}
 }
 function handsView(cam){
- const i=hands.indexOf('torch'); torchRig.visible=on&&i>=0&&!diving; if(!torchRig.visible)return;
- const up=torchRaise>0?.22:0; torchRig.position.set((i?-1:1)*.55,-.5+up+Math.sin(man.bob)*.03,-1.2).applyQuaternion(cam.quaternion).add(cam.position); torchRig.quaternion.copy(cam.quaternion);
- for(const f of torchRig.children)if(f.name==='flame')f.scale.set(1,.85+Math.random()*.35,1);
+ const i=hands.indexOf('torch'); torchRig.visible=on&&i>=0&&!diving;
+ if(!torchRig.visible){if(torchLight)torchLight.intensity=0;return;}
+ const up=torchRaise>0?.22:0;
+ torchRig.position.set((i?-1:1)*.55,-.5+up+Math.sin(man.bob)*.03,-1.2).applyQuaternion(cam.quaternion).add(cam.position);
+ torchRig.quaternion.copy(cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-.1,.035,.13,'XYZ')));
+ const flicker=.92+Math.sin(time*23)*.045+Math.sin(time*37)*.025;
+ for(const f of torchRig.children)if(f.name==='flame'){f.scale.set(1,.88+Math.sin(time*19+(f.id%3))*.12,1);if(f.material?.transparent)f.material.opacity=f===torchRig.children[torchRig.children.length-1] ? .12 : .94;}
+ // La PointLight se coloca en la punta real de la llama, no delante del jugador.
+ torchRig.updateMatrixWorld(true);
+ if(torchLight){torchLight.position.copy(torchRig.localToWorld(new THREE.Vector3(0,.66,0)));torchLight.intensity*=flicker;}
 }
 // Islas: césped, arbustos, flores, cocos y espuma en la orilla
 const green=c=>new THREE.MeshStandardMaterial({color:c,roughness:.95,flatShading:true});
