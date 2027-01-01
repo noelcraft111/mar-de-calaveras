@@ -1,4 +1,4 @@
-const VERSION = 'mar-de-calaveras-shell-v4';
+const VERSION = 'mar-de-calaveras-shell-v5';
 const SHELL_PATHS = [
   './',
   './index.html',
