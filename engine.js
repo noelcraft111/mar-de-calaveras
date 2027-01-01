@@ -131,7 +131,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   const small = matchMedia('(hover: none) and (pointer: coarse)').matches; let began = false, rung = small ? 1 : 4, wait = 4, good = 0, bad = 0; const late = [];
   try { const k = localStorage.getItem('quality'); if (k !== null) rung = clamp(+k || 0, 0, RUNGS.length - 1); } catch {}
   function resize() {
-    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, [s, samples, shadow] = RUNGS[rung], k = Math.min(s * (small ? 1.7 : 1), Math.max(1, devicePixelRatio), Math.sqrt(5.2e6 / (w * h)));
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, [s, samples, shadow] = RUNGS[rung], k = Math.min(s * (small ? 1.7 : 1), Math.max(1, devicePixelRatio), Math.sqrt(5.2e6 / (w * h))) * (+canvas.dataset.scale || 1);
     W = Math.max(8, Math.round(w * k)); H = Math.max(8, Math.round(h * k)); renderer.setPixelRatio(1); renderer.setSize(W, H, false); camera.aspect = w / h; camera.updateProjectionMatrix();
     [hdr, ...mips, ...ups].forEach(t => t?.dispose()); hdr = target(W, H, { samples, depthBuffer: true }); mips = []; ups = [];
     for (let i = 1; i <= 6; i++) { mips.push(target(Math.max(2, W >> i), Math.max(2, H >> i))); if (i < 6) ups.push(target(Math.max(2, W >> i), Math.max(2, H >> i))); }
