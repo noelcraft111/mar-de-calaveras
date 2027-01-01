@@ -1,9 +1,6 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#102632">
-<link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" href="./assets/app-icon.svg" type="image/svg+xml">
 <title>Mar de Calaveras — Mundo abierto PBR</title>
 <meta name="claude:search" content="Aventura pirata 3D de mundo abierto procedural: navegación, abordajes, islas, cuevas submarinas, misiones y materiales PBR.">
 <style>
@@ -404,7 +401,7 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
 
 <div id="loadError" hidden></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
-<script type="module">import('./game.js?v=5').catch(e=>{console.error(e);const box=document.getElementById('loadError');box.hidden=false;box.textContent='No se pudo iniciar Mar de Calaveras.\n\n'+String(e?.stack||e);document.getElementById('text').textContent='No se pudo iniciar el juego 3D.'})</script>
+<script type="module">import('./game.js?v=2').catch(e=>{console.error(e);const box=document.getElementById('loadError');box.hidden=false;box.textContent='No se pudo iniciar Mar de Calaveras.\n\n'+String(e?.stack||e);document.getElementById('text').textContent='No se pudo iniciar el juego 3D.'})</script>
 <script>
 (()=>{
   const menu=document.getElementById('shipMenu');
@@ -472,10 +469,5 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
       setTimeout(()=>document.getElementById('go').click(),600);};
   });
 })();
-</script>
-<script>
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./service-worker.js', { scope: './' }).catch(error => console.warn('No se pudo registrar el modo sin conexión:', error)));
-}
 </script>
 </body></html>
