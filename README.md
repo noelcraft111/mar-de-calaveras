@@ -36,6 +36,9 @@ npx wrangler deploy
 
 El cliente renderiza un solo compañero remoto, por lo que la capacidad está limitada intencionalmente a dos jugadores por sala. El modo de la sala debe coincidir entre anfitrión e invitado.
 
+## Guardado y modo instalable
+El botín, las mejoras de cañones y velas, y el estado de encargos se guardan automáticamente en el almacenamiento local del navegador. La app web incluye un manifiesto instalable y un service worker que conserva la interfaz y los módulos después de la primera carga; la primera visita requiere conexión para descargar Three.js y los recursos.
+
 ## Materiales PBR
 `assets/pbr/` contiene mapas WebP tileables de 512×512. `pbr-textures.js` los embebe para el HTML standalone. Base color se interpreta en sRGB; normal/roughness/AO/metalness en espacio lineal. Todos los materiales pasan por `world.material()` para conservar iluminación compartida y bruma del motor.
 
