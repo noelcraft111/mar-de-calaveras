@@ -31,7 +31,7 @@ export const PALETTES = {
   night: { sun: [-.4, .42, -.8],   sunColor: [.58, .74, 1], power: 2.6, zenith: [.010, .019, .046], horizon: [.055, .095, .15], glow: [.11, .15, .21], ground: [.03, .045, .07], haze: .00045, hazeHeight: 180, exposure: 1.3, shade: [.97, 1, 1.04], stars: 1 },
 };
 const SKY = /* glsl */`
-uniform vec3 uSun,uSunCol,uMoon,uMoonCol,uZenith,uHorizon,uGlow,uGround; uniform float uTime,uHaze,uHazeH;
+uniform vec3 uSun,uSunCol,uZenith,uHorizon,uGlow,uGround; uniform float uTime,uHaze,uHazeH;
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float vnoise(vec2 p){ vec2 i=floor(p),f=p-i; f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y); }
 float fbm(vec2 p){ float s=0.,a=.5; for(int i=0;i<5;i++){ s+=a*vnoise(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=.5; } return s; }
@@ -50,8 +50,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.NoToneMapping;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .2, far);
   const v3 = a => new THREE.Vector3(...a), sunDir = v3(P.sun).normalize();
-  const moonDir = sunDir.clone().negate();
-  const uniforms = { uSun: { value: sunDir }, uSunCol: { value: v3(P.sunColor).multiplyScalar(P.power / Math.PI) }, uMoon: { value: moonDir }, uMoonCol: { value: new THREE.Vector3(.32,.44,.7) }, uZenith: { value: v3(P.zenith) }, uHorizon: { value: v3(P.horizon) }, uGlow: { value: v3(P.glow) }, uGround: { value: v3(P.ground) }, uTime: { value: 0 }, uHaze: { value: P.haze }, uHazeH: { value: P.hazeHeight } };
+  const uniforms = { uSun: { value: sunDir }, uSunCol: { value: v3(P.sunColor).multiplyScalar(P.power / Math.PI) }, uZenith: { value: v3(P.zenith) }, uHorizon: { value: v3(P.horizon) }, uGlow: { value: v3(P.glow) }, uGround: { value: v3(P.ground) }, uTime: { value: 0 }, uHaze: { value: P.haze }, uHazeH: { value: P.hazeHeight } };
 
   // Any three.js material becomes part of the world here. Give it GLSL to add at the usual places:
   // vars (both stages), vertex (edit `transformed`), color (edit `diffuseColor.rgb`), normal (edit view-space `normal`), rough, light (edit `outgoingLight`).
@@ -89,8 +88,6 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
       c=mix(c,uHorizon*.8+uGlow*(.12+.75*pow(max(s,0.),6.))+uSunCol*(.03+.5*clamp((n-edge)*2.2,0.,.4)*(.25+pow(max(s,0.),3.))),k*.66);
       if(uStars>0.){ vec2 g=vec2(atan(d.z,d.x)*160.,asin(clamp(d.y,-1.,1.))*160.), i=floor(g); float h=h21(i); vec2 o=vec2(h21(i+7.),h21(i+13.))*.6+.2; c+=step(.985,h)*smoothstep(.16,.0,length((g-i-o)*vec2(cos(asin(d.y)),1.)))*uStars*(.4+3.*h21(i+3.))*smoothstep(.0,.25,d.y)*(1.-k); }
       c+=uSunCol*9.*smoothstep(.99985,.99993,s)*(1.-k*.6);
-      float moonDot=dot(d,uMoon);
-      c+=uMoonCol*(2.2*smoothstep(.99962,.99982,moonDot)+.035*pow(max(moonDot,0.),18.));
       gl_FragColor=vec4(d.y<0.?mix(c,uGround,smoothstep(0.,-.25,d.y)):c,1.); }` }));
   sky.frustumCulled = false; sky.renderOrder = 100; scene.add(sky);
   { // the same sky, blurred, as light from all round
@@ -98,39 +95,11 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
     const g = new THREE.PMREMGenerator(renderer); scene.environment = g.fromScene(s, 0, .1, 50).texture; scene.environmentIntensity = 1; g.dispose();
   }
   const sun = new THREE.DirectionalLight(new THREE.Color(...P.sunColor), P.power); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .06;
-  const moonLight = new THREE.DirectionalLight(0x9dbce8, 0); moonLight.castShadow = false;
-  const reach = 40; Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 420 }); scene.add(sun, sun.target, moonLight, moonLight.target);
-  const worldUp = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(), upward = new THREE.Vector3();
-  function updateSunBasis(){ right.crossVectors(worldUp, sunDir); if(right.lengthSq()<1e-5)right.set(1,0,0); else right.normalize(); upward.crossVectors(sunDir,right).normalize(); }
-  updateSunBasis();
+  const reach = 40; Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 420 }); scene.add(sun, sun.target);
+  const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), sunDir).normalize(), upward = new THREE.Vector3().crossVectors(sunDir, right);
   function shadowAt(p) { // moves in whole texels, or edges crawl
     const t = 2 * reach / sun.shadow.mapSize.x, a = Math.round(p.dot(right) / t) * t, b = Math.round(p.dot(upward) / t) * t, c = p.dot(sunDir);
     sun.target.position.set(0, 0, 0).addScaledVector(right, a).addScaledVector(upward, b).addScaledVector(sunDir, c); sun.position.copy(sun.target.position).addScaledVector(sunDir, 200); sun.target.updateMatrixWorld();
-  }
-  const nightZen=v3(PALETTES.night.zenith), dayZen=v3(PALETTES.noon.zenith), nightHor=v3(PALETTES.night.horizon), dayHor=v3(PALETTES.noon.horizon), warmHor=new THREE.Vector3(.95,.43,.28), nightGlow=v3(PALETTES.night.glow), dayGlow=v3(PALETTES.noon.glow), warmGlow=new THREE.Vector3(1.2,.48,.25), nightGround=v3(PALETTES.night.ground), dayGround=v3(PALETTES.noon.ground), warmSun=new THREE.Color(1,.48,.27), whiteSun=new THREE.Color(1,.94,.84);
-  function setDayCycle(progress, storm=0){
-    // Start well above the horizon so a new session never begins in near-dark twilight.
-    const a=((progress%1)+1)%1*Math.PI*2+Math.PI/3;
-    // The player camera faces +Z. Keep the sun path in that visible hemisphere; put the moon on the opposite side of the arc, also in front of the player.
-    sunDir.set(Math.cos(a),Math.sin(a),.72).normalize();
-    moonDir.set(-Math.cos(a),-Math.sin(a),.72).normalize();
-    const daylight=smooth(-.14,.24,sunDir.y), twilight=Math.exp(-Math.pow(sunDir.y/.16,2)), night=1-daylight;
-    sun.color.copy(warmSun).lerp(whiteSun,smooth(.02,.34,sunDir.y));
-    sun.intensity=P.power*daylight*(1-storm*.5); sun.castShadow=daylight>.12;
-    moonLight.intensity=.48*night*(1-storm*.35); moonLight.position.copy(moonDir).multiplyScalar(200); moonLight.target.position.set(0,0,0); moonLight.target.updateMatrixWorld();
-    sun.position.copy(sunDir).multiplyScalar(200); sun.target.position.set(0,0,0); sun.target.updateMatrixWorld();
-    uniforms.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity/Math.PI);
-    uniforms.uMoonCol.value.set(.42,.56,.88).multiplyScalar(night);
-    uniforms.uZenith.value.copy(nightZen).lerp(dayZen,daylight);
-    uniforms.uHorizon.value.copy(nightHor).lerp(dayHor,daylight).lerp(warmHor,twilight*.68);
-    uniforms.uGlow.value.copy(nightGlow).lerp(dayGlow,daylight).lerp(warmGlow,twilight*.72);
-    uniforms.uGround.value.copy(nightGround).lerp(dayGround,daylight);
-    uniforms.uHaze.value=THREE.MathUtils.lerp(PALETTES.night.haze,PALETTES.noon.haze,daylight);
-    uniforms.uHazeH.value=THREE.MathUtils.lerp(PALETTES.night.hazeHeight,PALETTES.noon.hazeHeight,daylight);
-    sky.material.uniforms.uStars.value=night*(1-storm*.78);
-    scene.environmentIntensity=(.2+.8*daylight)*(1-storm*.2);
-    updateSunBasis();
-    return {daylight,twilight,night};
   }
 
   // ---------- the finished picture: HDR, bloom, sun shafts, speed blur, tone curve, grain ----------
@@ -194,7 +163,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
     globalThis.__game = { stop() { dead = true; }, play(s, draw = true) { for (let t = 0; t < s; t += 1 / 30) tick(1 / 30, false); if (draw) render(); }, world, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, rung, w: W, h: H }) };
     requestAnimationFrame(loop);
   }
-  const world = { THREE, scene, camera, renderer, uniforms, look, palette: P, sunDir, sun, moonLight, material, texture, ready: () => Promise.all(loading), shadowAt, setDayCycle, run, render, resize, SKY };
+  const world = { THREE, scene, camera, renderer, uniforms, look, palette: P, sunDir, sun, material, texture, ready: () => Promise.all(loading), shadowAt, run, render, resize, SKY };
   return world;
 }
 
