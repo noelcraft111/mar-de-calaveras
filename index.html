@@ -310,6 +310,27 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
   background:linear-gradient(180deg,rgba(32,48,60,.9),rgba(16,26,34,.92));
   color:var(--ink);border:1px solid rgba(201,157,85,.55)
 }
+/* Botones de inicio: Jugar Offline / Crear Partida / Unirse a Partida */
+.startActions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mpBtn{
+  display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+  padding:10px 16px;border-radius:10px;
+  background:linear-gradient(180deg,rgba(32,48,60,.92),rgba(16,26,34,.94));
+  color:var(--ink);border:1.5px solid rgba(201,157,85,.58);
+  font:700 13px/1 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;cursor:pointer
+}
+.mpBtn:hover{border-color:var(--brass-hi);color:var(--brass-hi)}
+#mpBox{
+  margin-top:12px;padding:11px 12px;border-radius:11px;
+  background:rgba(10,18,24,.82);border:1px solid rgba(201,157,85,.4);
+  font:500 12.5px/1.4 system-ui,-apple-system,"Segoe UI",Arial,sans-serif
+}
+#mpBox input{
+  width:100%;margin:6px 0 8px;padding:9px 10px;border-radius:8px;
+  border:1px solid rgba(201,157,85,.45);background:rgba(8,14,20,.9);color:var(--ink);
+  font:700 13px/1.2 system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase
+}
+#mpStatus{color:var(--brass-hi);font-size:11.5px;margin-top:6px}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 </style></head><body>
 <canvas id="view"></canvas>
@@ -318,7 +339,7 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
 <div id="questText">Q · Encargo: Carta del corsario</div>
 <div id="targetInfo" hidden><span id="targetName">BARCO RIVAL</span><div id="targetTrack"><i id="targetFill"></i></div></div>
 <div id="oxygen" hidden>OXÍGENO <b id="oxygenSeconds">40</b>s<div id="oxygenTrack"><i id="oxygenFill"></i></div></div>
-<div id="panel"><h1 id="head">Mar de Calaveras</h1><p id="text">El océano esconde riquezas, ruinas y naufragios. Explora las islas, recupera reliquias, bucea por tesoros hundidos, aborda barcos rivales y captura sus cubiertas.<br><br>Móvil: joystick para moverte, arrastra para mirar. PC: WASD + ratón · E: timón/interactuar · J: saltar/abordar · 1: espada · F: atacar · Espacio: cañones · P: pausa.</p><button id="go">Zarpar</button></div>
+<div id="panel"><h1 id="head">Mar de Calaveras</h1><p id="text">El océano esconde riquezas, ruinas y naufragios. Explora las islas, recupera reliquias, bucea por tesoros hundidos, aborda barcos rivales y captura sus cubiertas.<br><br>Móvil: joystick para moverte, arrastra para mirar. PC: WASD + ratón · E: timón/interactuar · J: saltar/abordar · 1: espada · F: atacar · Espacio: cañones · P: pausa.</p><div class="startActions"><button id="go">Jugar Offline</button><button id="btnCreateRoom" class="mpBtn" type="button">Crear Partida</button><button id="btnJoinRoom" class="mpBtn" type="button">Unirse a Partida</button></div><div id="mpBox" hidden><label for="mpRoomInput" id="mpLabel">Código de sala (Co-op / PvE)</label><input id="mpRoomInput" type="text" maxlength="20" placeholder="EJ. ARMADA-1" autocomplete="off"><label for="mpUrlInput">URL del puente Cloudflare (opcional)</label><input id="mpUrlInput" type="url" placeholder="https://mar-de-calaveras-bridge.workers.dev" autocomplete="off" style="text-transform:none;font-weight:500"><div class="startActions"><button id="mpConnect" class="mpBtn" type="button" style="flex:1">Entrar a la sala</button><button id="mpCancel" class="mpBtn" type="button">Cerrar</button></div><div id="mpStatus"></div></div></div>
 <div id="topbuttons">
   <button id="menuToggle" aria-label="Abrir diario de barco: misiones, tripulación y mejoras">☰ Menú</button>
   <button id="mute" aria-label="Silenciar o activar sonido">♫</button>
@@ -411,6 +432,47 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
       setTimeout(()=>window.dispatchEvent(new KeyboardEvent('keyup',{code,bubbles:true})),80);
       setTimeout(syncStatus,120);
     });
+  });
+
+  // Controles de inicio: Crear Partida / Unirse a Partida (Co-op + PvE vía puente Cloudflare)
+  const mpBox=document.getElementById('mpBox');
+  const mpLabel=document.getElementById('mpLabel');
+  const mpRoom=document.getElementById('mpRoomInput');
+  const mpUrl=document.getElementById('mpUrlInput');
+  const mpStatus=document.getElementById('mpStatus');
+  const genCode=()=>`MAR-${Math.random().toString(36).slice(2,6).toUpperCase()}`;
+  document.getElementById('btnCreateRoom').addEventListener('click',()=>{
+    mpBox.hidden=false;
+    mpLabel.textContent='Tu código de sala (compártelo con tus amigos)';
+    if(!mpRoom.value)mpRoom.value=genCode();
+    mpStatus.textContent='Sala lista: '+mpRoom.value+'. Pulsa "Entrar a la sala" para iniciar.';
+  });
+  document.getElementById('btnJoinRoom').addEventListener('click',()=>{
+    mpBox.hidden=false;
+    mpLabel.textContent='Escribe el código de sala de tu amigo';
+    mpRoom.focus();
+    mpStatus.textContent='Introduce el código y la URL del puente Cloudflare.';
+  });
+  document.getElementById('mpCancel').addEventListener('click',()=>{mpBox.hidden=true;mpStatus.textContent='';});
+  document.getElementById('mpConnect').addEventListener('click',async()=>{
+    const roomId=(mpRoom.value||genCode()).trim().toUpperCase();
+    mpRoom.value=roomId;
+    const base=(mpUrl.value||'').trim().replace(/\/+$/,'');
+    if(!base){
+      mpStatus.textContent='Falta la URL del puente Cloudflare. Despliega cloudflare/worker.js o pulsa "Jugar Offline".';
+      return;
+    }
+    mpStatus.textContent='Conectando a '+roomId+'...';
+    try{
+      const res=await fetch(base+'/api/join',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({roomId,name:'Corsario'})});
+      const data=await res.json();
+      if(!res.ok||!data.ok)throw new Error(data.error||'No se pudo conectar');
+      window.MDC_NET={base,roomId,playerId:data.playerId,snapshot:data.snapshot};
+      mpStatus.textContent='¡Conectado a '+roomId+'! Iniciando...';
+      setTimeout(()=>document.getElementById('go').click(),400);
+    }catch(err){
+      mpStatus.textContent='Error al conectar: '+(err?.message||err);
+    }
   });
 })();
 </script>
