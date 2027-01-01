@@ -116,7 +116,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
       vec2 q=d.xz/(d.y+.16);
       vec2 cq=vec2(q.x*.55+q.y*.2,q.y*1.9)+uTime*.004+fbm(q*1.1)*.9;
       float n=fbm(cq)+.10*(fbm(cq*vec2(5.,3.)+3.)-.5);
-      float k=smoothstep(.50,.82,n)*up*uClouds*smoothstep(1.,.35,d.y);
+      float k=smoothstep(.50,.82,n)*up*uClouds*(1.-smoothstep(.35,1.,d.y));
       c=mix(c,uHorizon*.8+uGlow*(.12+.75*pow(max(sunDot,0.),6.)),k*.22);
       vec4 clouds=volumetricClouds(d);
       c=clouds.rgb+c*(1.-clouds.a);
