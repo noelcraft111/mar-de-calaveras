@@ -111,10 +111,12 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   function setDayCycle(progress, storm=0){
     // Start well above the horizon so a new session never begins in near-dark twilight.
     const a=((progress%1)+1)%1*Math.PI*2+Math.PI/3;
-    sunDir.set(Math.cos(a),Math.sin(a),-.34).normalize(); moonDir.copy(sunDir).negate();
+    // The player camera faces +Z. Keep the sun path in that visible hemisphere; put the moon on the opposite side of the arc, also in front of the player.
+    sunDir.set(Math.cos(a),Math.sin(a),.72).normalize();
+    moonDir.set(-Math.cos(a),-Math.sin(a),.72).normalize();
     const daylight=smooth(-.14,.24,sunDir.y), twilight=Math.exp(-Math.pow(sunDir.y/.16,2)), night=1-daylight;
     sun.color.copy(warmSun).lerp(whiteSun,smooth(.02,.34,sunDir.y));
-    sun.intensity=11.2*daylight*(1-storm*.5); sun.castShadow=daylight>.12;
+    sun.intensity=P.power*daylight*(1-storm*.5); sun.castShadow=daylight>.12;
     moonLight.intensity=.48*night*(1-storm*.35); moonLight.position.copy(moonDir).multiplyScalar(200); moonLight.target.position.set(0,0,0); moonLight.target.updateMatrixWorld();
     sun.position.copy(sunDir).multiplyScalar(200); sun.target.position.set(0,0,0); sun.target.updateMatrixWorld();
     uniforms.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity/Math.PI);
