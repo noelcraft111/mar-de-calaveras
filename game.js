@@ -396,7 +396,7 @@ const shark=new THREE.Group(); under.add(shark); const grey=mat([.13,.17,.2]);
 mesh(new THREE.SphereGeometry(1,16,10),grey,shark).scale.set(.8,.9,3.2); mesh(new THREE.ConeGeometry(.6,1.6,4),grey,shark,0,1.2,0); mesh(new THREE.ConeGeometry(1,1.8,4),grey,shark,0,0,-3.5).rotation.x=-1.57; shark.position.set(60,-18,60);
 const dome=scene.children.find(o=>o.renderOrder===100), U=world.uniforms, keysU=['uZenith','uHorizon','uGlow','uGround','uSunCol'], saved=keysU.map(k=>U[k].value.clone()), air=U.uHaze.value, airH=U.uHazeH.value, clearColor=world.renderer.getClearColor(new THREE.Color()).clone(), clearAlpha=world.renderer.getClearAlpha();
 let wet=false;
-function water(w){ wet=w; dome.visible=!w; const tint=[[.03,.18,.25],[.015,.11,.16],[0,0,0],[.004,.03,.05],[.35,1.1,1.3]]; keysU.forEach((k,i)=>w?U[k].value.set(...tint[i]):U[k].value.copy(saved[i])); U.uHaze.value=w?.022:air; U.uHazeH.value=w?1e6:airH; world.renderer.setClearColor(w?new THREE.Color(.015,.11,.16):clearColor,clearAlpha); }
+function water(w){ wet=w; dome.visible=!w; world.scene.background.set(w?0x062c3d:0x5aaed8); const tint=[[.03,.18,.25],[.015,.11,.16],[0,0,0],[.004,.03,.05],[.35,1.1,1.3]]; keysU.forEach((k,i)=>w?U[k].value.set(...tint[i]):U[k].value.copy(saved[i])); U.uHaze.value=w?.022:air; U.uHazeH.value=w?1e6:airH; world.renderer.setClearColor(w?new THREE.Color(.015,.11,.16):clearColor,clearAlpha); }
 let diving=false, o2=40, loot=0, guns=1, relicsFound=0, deepCachesFound=0, sails=0; const sw=new THREE.Vector3();
 const missions=[
  {name:'Carta del corsario',desc:'Recupera 3 cofres en las islas.',goal:3,reward:8,kind:'chest'},
