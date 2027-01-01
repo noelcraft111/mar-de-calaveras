@@ -145,7 +145,7 @@ export class GameRoom {
       if (this.sockets.size >= MAX_PLAYERS) return json({ ok: false, error: 'Sala llena' }, 409);
       const requestedMode = url.searchParams.get('mode') === 'pve' ? 'pve' : 'coop';
       if (this.sockets.size === 0) this.socketMode = requestedMode;
-      if (requestedMode !== this.socketMode) return json({ ok: false, error: 'El modo de la sala no coincide' }, 409);
+      // El anfitrión define el modo; el invitado recibe ese modo aunque su selector esté oculto.
       const pair = new WebSocketPair();
       const client = pair[0], server = pair[1];
       server.accept();
