@@ -149,9 +149,10 @@ function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { ...uniforms, uStars: { value: P.stars }, uClouds: { value: P.clouds ?? 1 } },
     vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.); gl_Position=p.xyww; }',
     fragmentShader: `varying vec3 vD; uniform float uStars,uClouds; ${SKY}
+    float cloudFbm(vec2 p){ float sum=0.,amp=.5; for(int i=0;i<3;i++){ sum+=amp*vnoise(p); p=mat2(1.6,1.2,-1.2,1.6)*p; amp*=.5; } return sum; }
     float cloudDensity(vec3 p){
       vec2 q=p.xz*.0019+vec2(uTime*.012,-uTime*.006);
-      float broad=fbm(q), detail=fbm(q*3.8+vec2(3.1,7.4));
+      float broad=cloudFbm(q), detail=cloudFbm(q*3.8+vec2(3.1,7.4));
       float billow=broad+(detail-.5)*.19+.035*sin(p.y*.025+broad*9.);
       float layer=smoothstep(235.,285.,p.y)*(1.-smoothstep(390.,465.,p.y));
       return smoothstep(.40,.70,billow)*layer;
@@ -161,9 +162,9 @@ function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
       float bottom=max(0.,(240.-cameraPosition.y)/d.y);
       float top=max(bottom,(465.-cameraPosition.y)/d.y);
       if(bottom>3400.)return vec4(0.);
-      float ds=(top-bottom)/7.;
+      float ds=(top-bottom)/5.;
       float trans=1.; vec3 sum=vec3(0.);
-      for(int i=0;i<7;i++){
+      for(int i=0;i<5;i++){
         vec3 p=cameraPosition+d*(bottom+(float(i)+.5)*ds);
         float density=cloudDensity(p)*uClouds;
         float alpha=1.-exp(-density*ds*.0020);
