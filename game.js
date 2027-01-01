@@ -1123,7 +1123,7 @@ let torchRaise=0, isleWait=0, torchFlameMat=null, torchSparks=[]; const decor=ne
         vec3 core=vec3(1.,.96,.62), mid=vec3(1.,.46,.08), tip=vec3(.82,.12,.02);
         vec3 col=mix(core,mid,smoothstep(.08,.52,vH));
         col=mix(col,tip,smoothstep(.52,.98,vH));
-        float alpha=smoothstep(1.,.12,vH)*pulse*.92;
+        float alpha=(1.0-smoothstep(.12,1.,vH))*pulse*.92;
         gl_FragColor=vec4(col*2.1,alpha);
       }`
   });
