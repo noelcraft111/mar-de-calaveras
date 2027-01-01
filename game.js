@@ -762,12 +762,12 @@ function localShoot(from,to,mine){ plainShoot(from,to,mine);
 shoot=function(from,to,mine){ localShoot(from,to,mine); const l=NET.link; if(l&&mine&&!NET.echo&&l.ws.readyState===1){const a=from.position;l.ws.send(JSON.stringify({t:'fire',x:a.x,z:a.z,tx:to.x,tz:to.z}));} };
 function netJoin(l){
  NET.link=l; NET.peer=null; let n=0;
- l.ws.onmessage=e=>{const m=JSON.parse(e.data);
+ l.ws.onmessage=e=>{let m;try{m=JSON.parse(e.data);}catch{return;}
   if(m.t==='state'){if(!NET.peer)setNotice('Tu compañero está conectado',3);NET.peer=m;}
   else if(m.t==='fire'&&on){NET.echo=true;localShoot({position:new THREE.Vector3(m.x,3,m.z)},{x:m.tx,z:m.tz},true);NET.echo=false;}
   else if(m.t==='loot'&&l.host){loot=Math.max(0,loot+m.d);hud();}
-  else if(m.t==='bye'){netClear();setNotice('Tu compañero se desconectó',3);}};
- l.ws.onclose=()=>{netClear();NET.link=null;setNotice('Conexión perdida',3);};
+  else if(m.t==='bye'){NET.link=null;netClear();setNotice('Tu compañero se desconectó',3);}};
+ l.ws.onclose=()=>{NET.link=null;netClear();setNotice('Conexión perdida',3);};
  if(!l.host){ for(const f of foes)scene.remove(f.o); foes.length=0; if(l.mode==='pve')p.x=28; }
 }
 function netClear(){ if(NET.other)scene.remove(NET.other); if(NET.avatar)NET.avatar.removeFromParent(); NET.other=NET.avatar=NET.peer=null; }
