@@ -1337,7 +1337,7 @@ extraStep=dt=>{
  const sunAngle=on?cycle:.16, sunY=Math.sin(sunAngle), sunX=Math.cos(sunAngle)*.82, sunZ=-.58;
  const sunDirNow=U.uSun.value.set(sunX,sunY,sunZ).normalize();
  U.uMoon.value.copy(sunDirNow).negate();
- const day=clamp((sunY+.12)/.55,0,1), s=now%300, storm=on?(clamp(Math.min(s-240):0,300-s)/12,0,1);
+ const day=clamp((sunY+.12)/.55,0,1), s=now%300, storm=on?clamp(Math.min(s-240,300-s)/12,0,1):0;
  U.uDay.value=day; U.uStorm.value=storm;
  // Iluminación hemisférica dinámica para el agua, cubierta y cielo.
  if(diving){hemiFill.color.setRGB(.12,.58,.72);hemiFill.groundColor.setRGB(.02,.10,.16);hemiFill.intensity=.65;}
