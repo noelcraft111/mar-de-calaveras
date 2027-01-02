@@ -5,6 +5,7 @@
 // One idea runs through it: a single sky function lights everything. The dome, the haze, the ambient light,
 // reflections and particles all read the same palette, so any object you add already belongs in the picture.
 import * as THREE from 'three';
+const _camDir = new THREE.Vector3();
 export { THREE };
 
 // ---------- maths ----------
@@ -35,6 +36,7 @@ uniform vec3 uSun,uMoon,uSunCol,uMoonCol,uZenith,uHorizon,uGlow,uGround; uniform
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float vnoise(vec2 p){ vec2 i=floor(p),f=p-i; f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y); }
 float fbm(vec2 p){ float s=0.,a=.5; for(int i=0;i<5;i++){ s+=a*vnoise(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=.5; } return s; }
+float fbmCloud(vec2 p){ float s=0.,a=.5; for(int i=0;i<3;i++){ s+=a*vnoise(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=.5; } return s*1.107; }
 // The light of the sky in direction d. Everything asks this one function.
 vec3 skyLight(vec3 d){ float y=max(d.y,0.), s=max(dot(d,uSun),0.)*smoothstep(-.08,.12,uSun.y), m=max(dot(d,uMoon),0.)*smoothstep(-.08,.12,uMoon.y), low=exp(-y*3.2);
   vec3 c=mix(uZenith,uHorizon,exp(-y*5.2));
@@ -98,14 +100,14 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
 
   // Sky: drawn last, only where nothing else is.
   // Sky: animated volumetric cloud layers, day/night sun & moon, stars.
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { ...uniforms, uStars: { value: P.stars } },
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { ...uniforms, uStars: { value: P.stars } }, defines: { CLOUD_LAYERS: matchMedia('(hover: none) and (pointer: coarse)').matches ? 3 : 4 },
     vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.); gl_Position=p.xyww; }',
     fragmentShader: `varying vec3 vD; uniform float uStars,uClouds; ${SKY}
     float cloudDensity(vec2 p, float h){
       vec2 wind = vec2(uTime * (.010 + uStorm * .018), uTime * .0045);
       vec2 q = p * (1.0 + h * .45) + wind + vec2(h * 1.9, -h * 1.3);
-      float base = fbm(q * .95);
-      float detail = fbm(q * 2.8 - wind * .65);
+      float base = fbmCloud(q * .95);
+      float detail = fbmCloud(q * 2.8 - wind * .65);
       float cover = mix(.54, .34, uStorm);
       float d = smoothstep(cover, cover + .34, base * .78 + detail * .28);
       return d * (1.0 - abs(h - .42) * 1.15);
@@ -132,7 +134,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
         vec2 mp = vec2(dot(d - uMoon, moonRight), dot(d - uMoon, moonUpV)) * 58.0;
         float mr = length(mp);
         float moonDisc = 1.0 - smoothstep(.86, 1.02, mr);
-        float craters = .82 + .18 * fbm(mp * 2.6 + 3.1) - .14 * smoothstep(.18, .48, fbm(mp * 5.2 - 1.4));
+        float craters = .82 + .18 * fbmCloud(mp * 2.6 + 3.1) - .14 * smoothstep(.18, .48, fbmCloud(mp * 5.2 - 1.4));
         float limb = sqrt(max(1.0 - mr * mr, 0.));
         float moonHalo = pow(max(m, 0.), 260.) * .95 + pow(max(m, 0.), 42.) * .18;
         c += (uMoonCol * (moonDisc * craters * (.65 + .65 * limb) * 3.4 + moonHalo)) * moonUp * (night * .95 + .15) * (1.0 - uStorm * .65);
@@ -148,7 +150,7 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
         c += step(.983, h) * (1.0 - smoothstep(0.0, .17, length((g - i - o) * vec2(cos(asin(d.y)), 1.)))) * starsVis * (.4 + 2.8 * h21(i + 3.)) * twinkle * smoothstep(.0, .24, d.y) * (1.0 - uStorm * .85);
       }
 
-      // Nubes volumétricas ligeras (6 capas con autosombreado y silver lining).
+      // Nubes volumétricas ligeras (3-4 capas con autosombreado y silver lining).
       float up = smoothstep(.02, .20, d.y);
       if (up > 0.001 && uClouds > 0.001) {
         vec3 accCol = vec3(0.);
@@ -157,16 +159,17 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
         vec3 keyCol = uSun.y > 0.0 ? (uSunCol * .32 + uGlow * .55) : (uMoonCol * .48);
         float silver = pow(max(dot(d, keyDir), 0.), 6.);
         vec2 proj = d.xz / (d.y + .18);
-        for (int layer = 0; layer < 6; layer++) {
-          float h = float(layer) / 5.0;
+        for (int layer = 0; layer < CLOUD_LAYERS; layer++) {
+          float h = float(layer) / float(CLOUD_LAYERS - 1);
           float dens = cloudDensity(proj * (1.25 - h * .14), h) * uClouds;
           if (dens > .01) {
-            float shadow = cloudDensity(proj * (1.25 - h * .14) + keyDir.xz * .09, min(h + .18, 1.));
+            float shadow = 0.;
+              if (dens >= .12) shadow = cloudDensity(proj * (1.25 - h * .14) + keyDir.xz * .09, min(h + .18, 1.));
             float lightAmt = clamp(1.0 - shadow * 1.15, .18, 1.0);
             vec3 baseShade = mix(uHorizon * .32, uHorizon * .88 + uZenith * .18, h * .65 + lightAmt * .35);
             vec3 stormTint = mix(vec3(1.), vec3(.42, .48, .58), uStorm * .72);
             vec3 col = (baseShade + keyCol * (lightAmt * .72 + silver * (1.0 - dens * .55) * .9)) * stormTint;
-            float alpha = clamp(dens * .44 * (1.0 + uStorm * .25), 0., .72);
+            float alpha = 1.0 - pow(1.0 - clamp(dens * .44 * (1.0 + uStorm * .25), 0., .72), 6.0 / float(CLOUD_LAYERS)); // misma opacidad con menos capas
             accCol += trans * col * alpha;
             trans *= (1.0 - alpha);
             if (trans < .04) break;
@@ -225,9 +228,9 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
     void main(){ vec2 m=vUv-.5, p=1./vec2(textureSize(t,0)); vec3 c; float r=length(m*vec2(1.,1./wide)), k=speed*smoothstep(.3,.7,r)*.026, o=dice(gl_FragCoord.xy+time*61.);
       if(k>.0008){ c=vec3(0.); for(int i=0;i<8;i++) c+=texture2D(t,vUv-m*k*(float(i)+o)/8.).rgb; c/=8.; } else c=fxaa>0.5?sampleFXAA(t,vUv,p):texture2D(t,vUv).rgb;
       if(!(dot(c,c)<1e8)) c=vec3(.5);
-      { vec3 a=texture2D(t,vUv+vec2(p.x,0.)).rgb,b2=texture2D(t,vUv-vec2(p.x,0.)).rgb,d=texture2D(t,vUv+vec2(0.,p.y)).rgb,e=texture2D(t,vUv-vec2(0.,p.y)).rgb, lo=min(min(a,b2),min(d,e)), hi=max(max(a,b2),max(d,e)); c=clamp(c+(c*4.-a-b2-d-e)*(sharp*.55),min(lo,c),max(hi,c)); }
+      if(sharp>=.01){ vec3 a=texture2D(t,vUv+vec2(p.x,0.)).rgb,b2=texture2D(t,vUv-vec2(p.x,0.)).rgb,d=texture2D(t,vUv+vec2(0.,p.y)).rgb,e=texture2D(t,vUv-vec2(0.,p.y)).rgb, lo=min(min(a,b2),min(d,e)), hi=max(max(a,b2),max(d,e)); c=clamp(c+(c*4.-a-b2-d-e)*(sharp*.55),min(lo,c),max(hi,c)); }
       c+=texture2D(b,vUv).rgb*bloom;
-      if(sunAt.z>0.){ vec2 s=(sunAt.xy-vUv)*.72; vec3 a=vec3(0.); float w=1.; for(int i=0;i<14;i++){ a+=min(texture2D(b,vUv+s*(float(i)+o)/14.).rgb,vec3(3.))*w; w*=.93; } c+=a/14.*shafts*sunAt.z; }
+      if(sunAt.z>=.05&&shafts>=.005){ vec2 s=(sunAt.xy-vUv)*.72; vec3 a=vec3(0.); float w=1.; for(int i=0;i<8;i++){ a+=min(texture2D(b,vUv+s*(float(i)+o)/8.).rgb,vec3(3.))*w; w*=.881; } c+=a/8.*shafts*sunAt.z; }
       c*=exposure*(1.-vignette*smoothstep(.25,.85,r)); float l=dot(c,vec3(.25,.65,.1)); c=mix(vec3(l),c,saturation); c*=mix(shade,vec3(1.),smoothstep(.0,.55,l));
       c=tone(c); c=mix(c,c*c*(3.-2.*c),contrast); c=mix(c*12.92,1.055*pow(max(c,1e-5),vec3(1./2.4))-.055,step(.0031308,c));
       c+=(o-.5)*grain*(1.-.6*min(l,1.)); gl_FragColor=vec4(mix(c,vec3(0.),fade),1.); }`,
@@ -237,13 +240,13 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
 
   // ---------- quality: measured, never guessed from the device's name ----------
   const RUNGS = [[.55, 0, 1024], [.7, 0, 1024], [.85, 2, 2048], [1, 4, 2048], [1.35, 4, 4096], [1.75, 4, 4096], [2, 4, 4096]]; // pixels per CSS pixel, MSAA, shadow map
-  const small = matchMedia('(hover: none) and (pointer: coarse)').matches; let began = false, rung = small ? 1 : 4, wait = 4, good = 0, bad = 0; const late = [];
+  const small = matchMedia('(hover: none) and (pointer: coarse)').matches; let began = false, rung = small ? 1 : 3, wait = 4, good = 0, bad = 0; const late = [];
   try { const k = localStorage.getItem('quality'); if (k !== null) rung = clamp(+k || 0, 0, RUNGS.length - 1); } catch {}
   function resize() {
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, [s, samples, shadow] = RUNGS[rung], k = Math.min(s * (small ? 1.7 : 1), Math.max(1, devicePixelRatio), Math.sqrt(5.2e6 / (w * h))) * (+canvas.dataset.scale || 1);
     W = Math.max(8, Math.round(w * k)); H = Math.max(8, Math.round(h * k)); renderer.setPixelRatio(1); renderer.setSize(W, H, false); camera.aspect = w / h; camera.updateProjectionMatrix();
     [hdr, ...mips, ...ups].forEach(t => t?.dispose()); hdr = target(W, H, { samples, depthBuffer: true }); mips = []; ups = [];
-    for (let i = 1; i <= 6; i++) { mips.push(target(Math.max(2, W >> i), Math.max(2, H >> i))); if (i < 6) ups.push(target(Math.max(2, W >> i), Math.max(2, H >> i))); }
+    for (let i = 1; i <= 4; i++) { mips.push(target(Math.max(2, W >> i), Math.max(2, H >> i))); if (i < 4) ups.push(target(Math.max(2, W >> i), Math.max(2, H >> i))); }
     if (sun.shadow.mapSize.x !== shadow) { sun.shadow.mapSize.set(shadow, shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
   }
   function judge(dt) { // slow to climb, quick to step down, and it waits longer after each failed climb, so it never flickers between two levels
@@ -258,8 +261,11 @@ export function createWorld(canvas, { palette = 'dusk', far = 9000 } = {}) {
     mips.forEach((m, i) => { down.uniforms.t.value = src; down.uniforms.px.value.set(1 / w, 1 / h); down.uniforms.first.value = i ? 0 : 1; show(down, m); src = m.texture; w = m.width; h = m.height; });
     for (let i = ups.length - 1; i >= 0; i--) { const b = i === ups.length - 1 ? mips[i + 1] : ups[i + 1]; up.uniforms.t.value = mips[i].texture; up.uniforms.b.value = b.texture; up.uniforms.px.value.set(1 / b.width, 1 / b.height); show(up, ups[i]); }
     const activeSun = uniforms.uSun.value;
-    at.copy(activeSun).multiplyScalar(5000).add(camera.position).project(camera); const u = finish.uniforms, f = camera.getWorldDirection(new THREE.Vector3()).dot(activeSun) * smooth(-.04, .12, activeSun.y);
-    u.t.value = hdr.texture; u.b.value = ups[0].texture; u.sunAt.value.set(at.x * .5 + .5, at.y * .5 + .5, smooth(.35, .8, f)); u.wide.value = camera.aspect; u.time.value = uniforms.uTime.value % 7; for (const k in look) u[k].value = look[k]; show(finish, null);
+    at.copy(activeSun).multiplyScalar(5000).add(camera.position).project(camera); const u = finish.uniforms, f = camera.getWorldDirection(_camDir).dot(activeSun) * smooth(-.04, .12, activeSun.y);
+    u.t.value = hdr.texture; u.b.value = ups[0].texture; u.sunAt.value.set(at.x * .5 + .5, at.y * .5 + .5, smooth(.35, .8, f)); u.wide.value = camera.aspect; u.time.value = uniforms.uTime.value % 7; for (const k in look) u[k].value = look[k];
+    if (RUNGS[rung][1] > 0) u.fxaa.value = 0; // nunca MSAA y FXAA a la vez
+    u.bloom.value *= 1.3; u.shafts.value *= 1.3; // compensa la cadena de 4 niveles
+    show(finish, null);
   }
   addEventListener('resize', resize); resize();
 

@@ -1,6 +1,9 @@
 // Mar de Calaveras. Motor: engine.js de Enrique Rocha (MIT).
 import { THREE, createWorld, createSound, createParticles, clamp, damp, angle } from './engine.js';
 import { PBR_TEXTURES } from './pbr-textures.js';
+const _v1=new THREE.Vector3(),_v2=new THREE.Vector3(),_q1=new THREE.Quaternion(),_e1=new THREE.Euler();
+let lastHint='',lastShown='';
+function stepHint(el,t){if(t===lastHint&&el.textContent===lastShown)return;lastHint=t;el.textContent=t;queueMicrotask(()=>lastShown=el.textContent);}
 const $=id=>document.getElementById(id), canvas=$('view');
 const world=createWorld(canvas,{palette:'dusk'}), {scene}=world;
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -319,7 +322,7 @@ function makeChunk(cx,cz){
   const beacon=mesh(new THREE.CylinderGeometry(.35,1.4,14,10,1,true),beaconMat,cave,0,5.2,-1.6);beacon.name='caveBeacon';
   const core=mesh(new THREE.OctahedronGeometry(.58,1),caveGlow,cave,0,-.85,-2.3);core.name='caveCore';
   cave.position.set(x,-12,z+r*.8);caves.add(cave);
-  const caveId=`${key}:cave:${n}`,record={id:caveId,group:cave,cache:null,position:new THREE.Vector3(x,-13,z+r*.8),found:discoveredCaves.has(caveId),seed:cx*1000+cz*10+n};
+  const caveId=`${key}:cave:${n}`,record={id:caveId,group:cave,cache:null,core,position:new THREE.Vector3(x,-13,z+r*.8),found:discoveredCaves.has(caveId),seed:cx*1000+cz*10+n};
   cave.visible=!record.found;seaCaves.push(record);chunkSeaCaves.push(record);
  }
  addChunkInstances(root,chunkIslandGeometry,sand,islandMatrices,true,true);
@@ -330,13 +333,15 @@ function makeChunk(cx,cz){
  scene.add(root);under.add(caves);worldChunks.set(key,{root,caves,isles:chunkIsles,chests:chunkChests,seaCaves:chunkSeaCaves,cx,cz});isles.push(...chunkIsles);
 }
 let lastChunkX=NaN,lastChunkZ=NaN;
+const sharedChunkGeo=new Set([chunkIslandGeometry,trunkGeometry,leafGeometry,rockGeometry]);
+function disposeChunk(group){group.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.geometry&&!sharedChunkGeo.has(o.geometry))o.geometry.dispose();if(o.name==='caveBeacon')o.material.dispose();});}
 function updateWorldChunks(){
  const center=away()?sw:p,cx=Math.floor(center.x/CHUNK_SIZE),cz=Math.floor(center.z/CHUNK_SIZE);
  if(cx===lastChunkX&&cz===lastChunkZ)return;lastChunkX=cx;lastChunkZ=cz;
  const needed=new Set();
  for(let x=cx-CHUNK_RADIUS;x<=cx+CHUNK_RADIUS;x++)for(let z=cz-CHUNK_RADIUS;z<=cz+CHUNK_RADIUS;z++){const key=x+','+z;needed.add(key);makeChunk(x,z);}
  for(const [key,ch] of worldChunks){const d=Math.max(Math.abs(ch.cx-cx),Math.abs(ch.cz-cz));ch.root.visible=d<=CHUNK_RADIUS;ch.caves.visible=diving&&d<=CHUNK_RADIUS;
-  if(!needed.has(key)&&d>CHUNK_RADIUS+1){scene.remove(ch.root);under.remove(ch.caves);for(const isl of ch.isles){const i=isles.indexOf(isl);if(i>=0)isles.splice(i,1);}for(const chest of ch.chests){const i=chests.indexOf(chest);if(i>=0)chests.splice(i,1);}for(const cave of ch.seaCaves){const i=seaCaves.indexOf(cave);if(i>=0)seaCaves.splice(i,1);}worldChunks.delete(key);}
+  if(!needed.has(key)&&d>CHUNK_RADIUS+1){scene.remove(ch.root);under.remove(ch.caves);for(const isl of ch.isles){const i=isles.indexOf(isl);if(i>=0)isles.splice(i,1);}for(const chest of ch.chests){const i=chests.indexOf(chest);if(i>=0)chests.splice(i,1);}for(const cave of ch.seaCaves){const i=seaCaves.indexOf(cave);if(i>=0)seaCaves.splice(i,1);}disposeChunk(ch.root);disposeChunk(ch.caves);worldChunks.delete(key);}
  }
 }
 
@@ -419,7 +424,7 @@ for(let i=0;i<6;i++){
  cache.position.set(x,y+1.4,z);cache.rotation.y=R(0,6.28);under.add(cache);deepCaches.push({group:cache,position:cache.position,baseY:cache.position.y,found:false});
 }
 
-const fish=new THREE.InstancedMesh(new THREE.ConeGeometry(.25,1.1,5).rotateX(Math.PI/2),mat([.95,.6,.1]),150);fish.frustumCulled=true;fish.instanceMatrix.setUsage(THREE.DynamicDrawUsage);fish.castShadow=false;fish.receiveShadow=false;under.add(fish);
+const fish=new THREE.InstancedMesh(new THREE.ConeGeometry(.25,1.1,5).rotateX(Math.PI/2),mat([.95,.6,.1]),150);fish.frustumCulled=false;fish.instanceMatrix.setUsage(THREE.DynamicDrawUsage);fish.castShadow=false;fish.receiveShadow=false;under.add(fish);fish.computeBoundingSphere();
 const school=Array.from({length:150},(_,i)=>({c:i%6,r:R(2,9),a:R(0,6),y:R(-3,3)})), centers=Array.from({length:6},()=>[R(-90,90),R(-20,-8),R(-90,90)]);
 const shark=new THREE.Group(); under.add(shark); const grey=mat([.13,.17,.2]);
 mesh(new THREE.SphereGeometry(1,16,10),grey,shark).scale.set(.8,.9,3.2); mesh(new THREE.ConeGeometry(.6,1.6,4),grey,shark,0,1.2,0); mesh(new THREE.ConeGeometry(1,1.8,4),grey,shark,0,0,-3.5).rotation.x=-1.57; shark.position.set(60,-18,60);
@@ -447,6 +452,7 @@ document.head.insertAdjacentHTML('beforeend',
  '@keyframes mdcRays{0%{transform:rotate(-3deg)}100%{transform:rotate(3deg)}}'+
  '</style>');
 document.body.insertAdjacentHTML('beforeend','<div id="underwaterFx" hidden></div>');
+const uwFxEl=$('underwaterFx');let uwOpacity=-1;
 const planktonCount=160,planktonPos=new Float32Array(planktonCount*3);
 for(let i=0;i<planktonCount;i++){planktonPos[i*3]=(Math.random()-.5)*46;planktonPos[i*3+1]=(Math.random()-.5)*24;planktonPos[i*3+2]=(Math.random()-.5)*46;}
 const planktonGeo=new THREE.BufferGeometry();
@@ -669,35 +675,36 @@ const smokePlumeMat=new THREE.MeshStandardMaterial({color:0x2b2d30,roughness:1,t
 const blastFlashLight=new THREE.PointLight(0xff9b38,0,46,1.5); scene.add(blastFlashLight);
 let blastFlashT=0;
 
-function cannonBlast(x,y,z,kind='water',strength=1){
-  const root=new THREE.Group(); root.position.set(x,y,z); scene.add(root);
-  const core=mesh(blastGeo,blastCoreMat.clone(),root); core.scale.setScalar(.1);
-  const ring=mesh(ringGeo,blastRingMat.clone(),root); ring.rotation.x=Math.PI/2; ring.scale.setScalar(.2);
-  const splash=mesh(ringGeo,waterBlastMat.clone(),root,0,-.1,0); splash.rotation.x=Math.PI/2; splash.scale.setScalar(.15);
+const MAX_BLASTS=6,blastPool={};
+function releaseBlast(i){const e=blastEffects.splice(i,1)[0];scene.remove(e.root);(blastPool[e.kind]??=[]).push(e);}
+function createBlast(kind){
+  const root=new THREE.Group();
+  const core=mesh(blastGeo,blastCoreMat.clone(),root);
+  const ring=mesh(ringGeo,blastRingMat.clone(),root); ring.rotation.x=Math.PI/2;
+  const splash=mesh(ringGeo,waterBlastMat.clone(),root); splash.rotation.x=Math.PI/2;
   splash.visible=kind==='water'||kind==='hull';
-
-  // Piezas extra: columnas de humo oscuro y astillas/escombros con física real.
-  const pieces=[];
-  const smokeCount=kind==='muzzle'?3:kind==='water'?4:7;
-  for(let i=0;i<smokeCount;i++){
-    const sm=new THREE.Mesh(smokePlumeGeo,smokePlumeMat.clone());
-    sm.position.set(R(-1,1)*.6*strength,R(.1,.8),R(-1,1)*.6*strength);
-    sm.scale.setScalar((.45+R(0,.45))*strength);
-    root.add(sm);
-    pieces.push({m:sm,vx:R(-2.2,2.2)*strength,vy:R(2.2,5.6)*strength,vz:R(-2.2,2.2)*strength,rot:R(-2,2),type:'smoke'});
-  }
-  if(kind==='hull'){
-    for(let i=0;i<10;i++){
-      const sp=new THREE.Mesh(splinterGeo,splinterMat);
-      sp.position.set(R(-.5,.5),R(0,.6),R(-.5,.5));
-      sp.rotation.set(R(0,3),R(0,3),R(0,3));
-      root.add(sp);
-      pieces.push({m:sp,vx:R(-7.5,7.5)*strength,vy:R(4.2,10.5)*strength,vz:R(-7.5,7.5)*strength,rot:R(-9,9),type:'splinter'});
+  const pieces=[],add=(m,type)=>{root.add(m);pieces.push({m,type,vx:0,vy:0,vz:0,rot:0});};
+  for(let i=0;i<(kind==='muzzle'?3:kind==='water'?4:7);i++)add(new THREE.Mesh(smokePlumeGeo,smokePlumeMat.clone()),'smoke');
+  if(kind==='hull')for(let i=0;i<10;i++)add(new THREE.Mesh(splinterGeo,splinterMat),'splinter');
+  return {root,core,ring,splash,pieces,age:0,life:kind==='muzzle'?.42:1.25,kind,strength:1};
+}
+function cannonBlast(x,y,z,kind='water',strength=1){
+  if(blastEffects.length>=MAX_BLASTS)releaseBlast(0);
+  const e=blastPool[kind]?.pop()??createBlast(kind);
+  const {root,core,ring,splash,pieces}=e;
+  e.age=0;e.strength=strength;root.position.set(x,y,z);scene.add(root);
+  core.scale.setScalar(.1);ring.scale.setScalar(.2);splash.scale.setScalar(.15);splash.position.y=-.1;
+  core.material.opacity=blastCoreMat.opacity;ring.material.opacity=blastRingMat.opacity;splash.material.opacity=waterBlastMat.opacity;
+  for(const pc of pieces){
+    if(pc.type==='smoke'){
+      pc.m.position.set(R(-1,1)*.6*strength,R(.1,.8),R(-1,1)*.6*strength);pc.m.scale.setScalar((.45+R(0,.45))*strength);pc.m.material.opacity=smokePlumeMat.opacity;
+      pc.vx=R(-2.2,2.2)*strength;pc.vy=R(2.2,5.6)*strength;pc.vz=R(-2.2,2.2)*strength;pc.rot=R(-2,2);
+    }else{
+      pc.m.position.set(R(-.5,.5),R(0,.6),R(-.5,.5));pc.m.rotation.set(R(0,3),R(0,3),R(0,3));
+      pc.vx=R(-7.5,7.5)*strength;pc.vy=R(4.2,10.5)*strength;pc.vz=R(-7.5,7.5)*strength;pc.rot=R(-9,9);
     }
   }
-
-  blastEffects.push({root,core,ring,splash,pieces,age:0,life:kind==='muzzle'?.42:1.25,kind,strength});
-
+  blastEffects.push(e);
   // Luz temporal de fogonazo + sonido variado + sacudida de cámara por distancia.
   if(kind!=='muzzle'){
     blastFlashLight.position.set(x,y+1.4,z);
@@ -733,12 +740,7 @@ function updateBlastEffects(dt){
         pc.m.material.opacity=Math.max(0,(1-t)*.78);
       }
     }
-    if(e.age>=e.life){
-      scene.remove(e.root);
-      e.core.material.dispose?.(); e.ring.material.dispose?.(); e.splash.material.dispose?.();
-      for(const pc of e.pieces) if(pc.type==='smoke') pc.m.material.dispose?.();
-      blastEffects.splice(i,1);
-    }
+    if(e.age>=e.life)releaseBlast(i);
   }
 }
 function scatterDebris(shipObject){
@@ -887,7 +889,7 @@ if(x||y)man.bob+=dt*(run?12:9);}
   if(man.jumpBuf>0&&!hop&&!hopV){man.jumpBuf=0;man.helm=false;hopV=5.5;}
   const navBoost=me.crew.some(c=>c.userData.assignment==='Navegación')?.8:0;me.v=damp(me.v,Math.min(18,gear+navBoost),.8,dt);move(me,me.v,dt);if(collide(p))me.v=damp(me.v,0,4,dt);
   cool-=dt;if(k('Space')&&cool<=0){cool=.8;tutoShot=true;const a=me.h+man.yaw;let best=null,d=90;for(const f of foes){if(f.sinking)continue;const q=f.o.position,l=q.distanceTo(p);if(l<d&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-a))<.35){d=l;best=f;}}const to=best?best.o.position:{x:p.x+Math.sin(a)*45,z:p.z+Math.cos(a)*45};const crewCannons=me.crew.filter(c=>c.userData.assignment==='Cañones').length,shots=Math.min(4,guns+crewCannons);for(let n=0;n<shots;n++){const off=(n-(shots-1)/2)*4;shoot(me.o,{x:to.x+Math.cos(a)*off*.6,z:to.z-Math.sin(a)*off*.6},true);}}
-  if(noticeTimer<=0){$('hint').textContent=man.helm?'W/S · VELOCIDAD   A/D · TIMÓN   E · SOLTAR':nearHelm()?'E · TOMAR EL TIMÓN':loot>=5&&(guns<3||life<100)?'R · MEJORAR CAÑONES / REPARAR':'J · SALTAR / DESEMBARCAR';$('hint').classList.toggle('show',!!$('hint').textContent);}
+  if(noticeTimer<=0){stepHint($('hint'),man.helm?'W/S · VELOCIDAD   A/D · TIMÓN   E · SOLTAR':nearHelm()?'E · TOMAR EL TIMÓN':loot>=5&&(guns<3||life<100)?'R · MEJORAR CAÑONES / REPARAR':'J · SALTAR / DESEMBARCAR');$('hint').classList.toggle('show',!!$('hint').textContent);}
  }
  updateProjectiles(dt);
  updateBlastEffects(dt);
@@ -898,27 +900,27 @@ if(x||y)man.bob+=dt*(run?12:9);}
 }
 
 function frame(dt){ if(paused)return; for(const k of chests){ k.rotation.y+=dt*(reducedMotion?.18:1); k.position.y=.6+wave(k.position.x,k.position.z,time); }
- const seaCenter=away()?sw:p;if(gfx.waves||!sea.userData.set){sea.userData.set=1;moveSea(seaCenter.x,seaCenter.z);}else sea.position.set(Math.round(seaCenter.x/4.8)*4.8,0,Math.round(seaCenter.z/4.8)*4.8);if(boardedEnemy&&foes.includes(boardedEnemy)){boardedEnemy.o.updateMatrixWorld();sw.copy(boardedEnemy.o.localToWorld(boardedLocal.clone()));}
+ const seaCenter=away()?sw:p;if(gfx.waves||!sea.userData.set){sea.userData.set=1;moveSea(seaCenter.x,seaCenter.z);}else sea.position.set(Math.round(seaCenter.x/4.8)*4.8,0,Math.round(seaCenter.z/4.8)*4.8);if(boardedEnemy&&foes.includes(boardedEnemy)){boardedEnemy.o.updateMatrixWorld();sw.copy(boardedEnemy.o.localToWorld(_v1.copy(boardedLocal)));}
  const showDown=on&&diving;$('downButton').hidden=!showDown;if(!showDown)releaseDown();
  me.o.updateMatrixWorld();const cam=world.camera;cam.position.set(man.x,3.0+(man.helm?0:Math.sin(man.bob)*.025)+hop+(man.ropeStep||0),man.z);me.o.localToWorld(cam.position);if(away())cam.position.copy(sw);
- if(away())cam.quaternion.identity();else cam.quaternion.copy(me.o.quaternion);cam.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(man.pitch,Math.PI+man.yaw,0,'YXZ')));
+ if(away())cam.quaternion.identity();else cam.quaternion.copy(me.o.quaternion);cam.quaternion.multiply(_q1.setFromEuler(_e1.set(man.pitch,Math.PI+man.yaw,0,'YXZ')));
  if(camShake>0){cam.position.x+=(Math.random()-.5)*camShake*.35;cam.position.y+=(Math.random()-.5)*camShake*.28;}
  swordDrawAmount=damp(swordDrawAmount,swordEquipped?1:0,13,dt);
  const swing=swordSwing>0?1-swordSwing/.42:0;
  // El arma es un objeto de la escena, no un hijo de la cámara: sigue la cámara en espacio mundo.
  // Así el renderizador de Three.js sí la dibuja en móviles y escritorio.
  cam.updateMatrixWorld(true);
- const swordOffset=new THREE.Vector3((hands[1]==='sword'?-.49:.49)+Math.sin(time*2.1)*.016,-.46+Math.sin(man.bob)*.035+(1-swordDrawAmount)*.76,-1.30).applyQuaternion(cam.quaternion);
+ const swordOffset=_v2.set((hands[1]==='sword'?-.49:.49)+Math.sin(time*2.1)*.016,-.46+Math.sin(man.bob)*.035+(1-swordDrawAmount)*.76,-1.30).applyQuaternion(cam.quaternion);
  swordRig.position.copy(cam.position).add(swordOffset);
- swordRig.quaternion.copy(cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-.16,hands[1]==='sword'?.18:-.18,hands[1]==='sword'?.24:-.24,'XYZ')));
+ swordRig.quaternion.copy(cam.quaternion).multiply(_q1.setFromEuler(_e1.set(-.16,hands[1]==='sword'?.18:-.18,hands[1]==='sword'?.24:-.24,'XYZ')));
  swordRig.visible=on&&swordEquipped&&swordDrawAmount>.035&&!diving;
  handsView(cam);
  swordPivot.position.y=(1-swordDrawAmount)*-.72;
  swordPivot.rotation.set(-.24-Math.sin(swing*Math.PI)*.98,-.12+Math.sin(swing*Math.PI)*.18,-.24+Math.sin(swing*Math.PI)*1.18);
- if(boardedEnemy&&foes.includes(boardedEnemy)){boardedEnemy.o.updateMatrixWorld();sw.copy(boardedEnemy.o.localToWorld(boardedLocal.clone()));} man.fov=damp(man.fov||72,on&&man.sprint?76.5:72,7,dt);if(Math.abs(cam.fov-man.fov)>.01){cam.fov=man.fov;cam.updateProjectionMatrix();}
+ man.fov=damp(man.fov||72,on&&man.sprint?76.5:72,7,dt);if(Math.abs(cam.fov-man.fov)>.01){cam.fov=man.fov;cam.updateProjectionMatrix();}
  under.visible=diving||gfx.bottom;
  for(const b of islandBatches){const c=b.userData.cullCenter||b.position,r=b.userData.cullRadius||0,dx=cam.position.x-c.x,dz=cam.position.z-c.z,dist=Math.max(0,Math.hypot(dx,dz)-r);if(b.userData.lod==='near')b.visible=dist<560;else if(b.userData.lod==='far')b.visible=dist>=500&&dist<1650;else b.visible=dist<1320;}
- for(const ch of worldChunks.values()){const dx=ch.root.userData.cullCenterX-cam.position.x,dz=ch.root.userData.cullCenterZ-cam.position.z;const streamReach=CHUNK_SIZE*(CHUNK_RADIUS+.65);ch.root.visible=dx*dx+dz*dz<streamReach*streamReach;ch.caves.visible=(diving||gfx.bottom)&&ch.root.visible;} if(diving){deepCaches.forEach((c,i)=>{if(!c.found){c.group.rotation.y+=dt*.18;c.group.position.y=c.baseY+Math.sin(time*1.7+i)*.24;}}); world.sun.castShadow=false; school.forEach((f,i)=>{ const c=centers[f.c], a=f.a+time*.5; dum.position.set(c[0]+Math.cos(a)*f.r,c[1]+f.y,c[2]+Math.sin(a)*f.r); dum.rotation.set(0,-a,0); dum.scale.setScalar(1); dum.updateMatrix(); fish.setMatrixAt(i,dum.matrix); }); fish.instanceMatrix.needsUpdate=true; fish.computeBoundingSphere();
+ for(const ch of worldChunks.values()){const dx=ch.root.userData.cullCenterX-cam.position.x,dz=ch.root.userData.cullCenterZ-cam.position.z;const streamReach=CHUNK_SIZE*(CHUNK_RADIUS+.65);ch.root.visible=dx*dx+dz*dz<streamReach*streamReach;ch.caves.visible=(diving||gfx.bottom)&&ch.root.visible;} if(diving){deepCaches.forEach((c,i)=>{if(!c.found){c.group.rotation.y+=dt*.18;c.group.position.y=c.baseY+Math.sin(time*1.7+i)*.24;}}); world.sun.castShadow=false; school.forEach((f,i)=>{ const c=centers[f.c], a=f.a+time*.5; dum.position.set(c[0]+Math.cos(a)*f.r,c[1]+f.y,c[2]+Math.sin(a)*f.r); dum.rotation.set(0,-a,0); dum.scale.setScalar(1); dum.updateMatrix(); fish.setMatrixAt(i,dum.matrix); }); fish.instanceMatrix.needsUpdate=true;
  for(const chunk of underwaterChunks){const dx=chunk.userData.cullCenterX-cam.position.x,dz=chunk.userData.cullCenterZ-cam.position.z,reach=chunk.userData.cullRadius+(chunk.boundingSphere?.radius??0);chunk.visible=dx*dx+dz*dz<reach*reach;}
  } else world.sun.castShadow=gfx.shadows; world.shadowAt(away()?sw:p); coins.forEach(q=>q.rotation.set(1.57,0,time*2)); smoke.update();spray.update();bladeSparks.update();cannonFire.update();sound.set('mar',.25,380); sound.set('viento',on?me.v*.006:.03,700); }
 // Sable 3D de abordaje: geometría real dentro de la escena, sincronizada con la cámara.
@@ -1215,7 +1217,7 @@ function spawnFloatingBarrel(){
  const barrel=mesh(new THREE.CylinderGeometry(.62,.62,1.15,10),wood,g,0,0,0);barrel.rotation.z=Math.PI/2;
  const ring=mesh(new THREE.TorusGeometry(.92,.06,6,18),gold,g,0,.22,0);ring.rotation.x=Math.PI/2;
  const glowPin=mesh(new THREE.OctahedronGeometry(.26,1),new THREE.MeshBasicMaterial({color:0xffd45e}),g,0,1.15,0);glowPin.name='pin';
- g.position.set(bx,.22,bz);scene.add(g);floatingBarrels.push({g,x:bx,z:bz,phase:Math.random()*6.28});
+ g.position.set(bx,.22,bz);scene.add(g);floatingBarrels.push({g,pin:glowPin,x:bx,z:bz,phase:Math.random()*6.28});
 }
 let extraStep=()=>{};
 // Brújula de tesoros: la flecha gira hacia el objetivo y brilla al acercarte
@@ -1357,7 +1359,7 @@ extraStep=dt=>{
   const actor=away()?sw:p;
   for(let i=floatingBarrels.length-1;i>=0;i--){
    const b=floatingBarrels[i];b.phase+=dt*2.4;b.g.position.y=.18+Math.sin(b.phase)*.22;b.g.rotation.y+=dt*.65;
-   const pin=b.g.getObjectByName('pin');if(pin)pin.position.y=1.15+Math.sin(b.phase*1.7)*.2;
+   const pin=b.pin;if(pin)pin.position.y=1.15+Math.sin(b.phase*1.7)*.2;
    const dist=Math.hypot(actor.x-b.x,actor.z-b.z);
    if(dist<8.5){scene.remove(b.g);floatingBarrels.splice(i,1);if(Math.random()<.45&&life<100){life=Math.min(100,life+12);showLootPop('¡Barril de provisiones! +12 casco','#8cf5a5');}else registerActionCombo(2,'¡BARRIL!');sound.note(880,{level:.22,last:.35});}
    else if(dist>220){scene.remove(b.g);floatingBarrels.splice(i,1);}
@@ -1387,13 +1389,13 @@ extraStep=dt=>{
  if(diving){
   let best=null,bestD=1e9,best2=null,bestD2=1e9;
   for(const c of seaCaves){if(c.found)continue;const d=c.position.distanceTo(sw);if(d<bestD){best2=best;bestD2=bestD;best=c;bestD=d;}else if(d<bestD2){best2=c;bestD2=d;}}
-  if(best&&bestD<55){caveLightA.position.copy(best.position).add(new THREE.Vector3(0,.8,-1.8));caveLightA.intensity=52*(.85+.15*Math.sin(now*3.1));}else caveLightA.intensity=0;
-  if(best2&&bestD2<55){caveLightB.position.copy(best2.position).add(new THREE.Vector3(0,.8,-1.8));caveLightB.intensity=36*(.85+.15*Math.cos(now*2.7));}else caveLightB.intensity=0;
-  for(const c of seaCaves){if(c.found)continue;const core=c.group.getObjectByName('caveCore');if(core){core.rotation.y+=dt*1.4;core.position.y=-.85+Math.sin(now*2.4+c.seed)*.22;}}
+  if(best&&bestD<55){caveLightA.position.copy(best.position).add(_v1.set(0,.8,-1.8));caveLightA.intensity=52*(.85+.15*Math.sin(now*3.1));}else caveLightA.intensity=0;
+  if(best2&&bestD2<55){caveLightB.position.copy(best2.position).add(_v1.set(0,.8,-1.8));caveLightB.intensity=36*(.85+.15*Math.cos(now*2.7));}else caveLightB.intensity=0;
+  for(const c of seaCaves){if(c.found)continue;const core=c.core;if(core){core.rotation.y+=dt*1.4;core.position.y=-.85+Math.sin(now*2.4+c.seed)*.22;}}
  }else{caveLightA.intensity=0;caveLightB.intensity=0;}
  plankton.visible=diving;
- if(diving){plankton.position.set(sw.x,sw.y,sw.z);plankton.rotation.y+=dt*.035;const ov=$('underwaterFx');if(ov){ov.hidden=!(gfx.caustics??true);ov.style.opacity=clamp(1-(-sw.y)/42,.35,1);}}
- else{const ov=$('underwaterFx');if(ov)ov.hidden=true;}
+ if(diving){plankton.position.set(sw.x,sw.y,sw.z);plankton.rotation.y+=dt*.035;uwFxEl.hidden=!(gfx.caustics??true);const op=clamp(1-(-sw.y)/42,.35,1);if(Math.abs(op-uwOpacity)>.02){uwOpacity=op;uwFxEl.style.opacity=op;}}
+ else uwFxEl.hidden=true;
  for(const k of sharks){k.g.visible=diving&&sw.y<-5;if(!k.g.visible)continue;k.bite-=dt;k.a+=dt*.5;const q=k.g.position;
   if(q.distanceTo(sw)>60)q.set(sw.x+Math.sin(k.a)*35,sw.y,sw.z+Math.cos(k.a)*35);
   const near=q.distanceTo(sw)<16&&k.bite<0, tx=near?sw.x:sw.x+Math.sin(k.a)*14, tz=near?sw.z:sw.z+Math.cos(k.a)*14;
@@ -1406,7 +1408,7 @@ extraStep=dt=>{
 }
 // --- Manos (derecha e izquierda), antorcha e islas con más detalle ---
 // --- Manos (derecha e izquierda), antorcha detallada con llama GLSL y chispas ---
-const torchRig=new THREE.Group(), torchFlameAnchor=new THREE.Object3D();
+const torchFlames=[],torchRig=new THREE.Group(), torchFlameAnchor=new THREE.Object3D();
 let torchRaise=0, isleWait=0, torchFlameMat=null, torchSparks=[]; const decor=new Map();
 {
   const tWood=pbrMat([.22,.10,.035],'wood',{roughness:.88});
@@ -1466,7 +1468,7 @@ let torchRaise=0, isleWait=0, torchFlameMat=null, torchSparks=[]; const decor=ne
   for(const [sx,sy,ry] of [[1,1,0],[.72,1.18,1.1]]){
     const fg=new THREE.ConeGeometry(.095*sx,.36*sy,14,8,true);
     const fl=new THREE.Mesh(fg,torchFlameMat);
-    fl.position.set(0,.50,0); fl.rotation.y=ry; fl.name='flame';
+    fl.position.set(0,.50,0); fl.rotation.y=ry; fl.name='flame'; torchFlames.push(fl);
     torchRig.add(fl);
   }
   // Halo suave alrededor de la llama.
@@ -1504,9 +1506,9 @@ function handsView(cam){
  const t=performance.now()*.001;
  const up=torchRaise>0?.22:0;
  torchRig.position.set((i?-1:1)*.52,-.46+up+Math.sin(man.bob)*.032,-1.16).applyQuaternion(cam.quaternion).add(cam.position);
- torchRig.quaternion.copy(cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-.18,(i?-1:1)*.08,(i?1:-1)*.10)));
+ torchRig.quaternion.copy(cam.quaternion).multiply(_q1.setFromEuler(_e1.set(-.18,(i?-1:1)*.08,(i?1:-1)*.10,'XYZ')));
  if(torchFlameMat) torchFlameMat.uniforms.uTime.value=t;
- for(const f of torchRig.children) if(f.name==='flame') f.scale.set(1,.9+.16*Math.sin(t*15.+f.rotation.y),1);
+ for(const f of torchFlames) f.scale.set(1,.9+.16*Math.sin(t*15.+f.rotation.y),1);
  for(const sp of torchSparks){
    const u=(t*sp.userData.speed+sp.userData.phase)%1;
    sp.position.set(Math.sin(t*4+sp.userData.phase*12)*sp.userData.rad,.46+u*.42,Math.cos(t*3.6+sp.userData.phase*9)*sp.userData.rad);
