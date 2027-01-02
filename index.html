@@ -333,7 +333,25 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
 #mpStatus{color:var(--brass-hi);font-size:11.5px;margin-top:6px}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 .slot.empty{display:none!important}
-</style></head><body>
+</style><style id="menuPergamino">
+#panel{left:5vw!important;right:auto!important;top:50%;bottom:auto!important;transform:translateY(-50%);width:min(340px,84vw);max-height:92dvh;overflow:auto;background:none!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;padding:4px!important;text-align:center}
+#head{margin:0 0 10px;padding:16px 12px;font:700 28px/1.1 Georgia,"Times New Roman",serif;text-transform:uppercase;color:#2f2116;background:linear-gradient(#efe0bd,#dcc494);border:3px solid #2f2116;border-radius:8px 24px;box-shadow:0 6px 16px #0008,inset 0 0 22px #8a6a3855;text-shadow:none;-webkit-text-fill-color:#2f2116}
+#head::before,#head::after{content:"⚓ ❖ ⚓";display:block;font-size:12px;letter-spacing:.3em}
+#text{background:#efe0bdee;color:#2f2116;border-radius:10px;padding:8px;font-size:13px}
+#panel:not([data-s]) #text{display:none}
+#panel .startActions{display:flex;flex-direction:column;gap:8px}
+#panel .startActions>button{position:relative;width:100%;margin:0;min-height:46px;padding:10px 20px;font:700 16px Georgia,serif;text-transform:uppercase;text-align:left;color:#f6e7c4;border:2px solid #2b180c;border-radius:7px;background:radial-gradient(circle 3px at 8px 8px,#cfd3d6 60%,#0000),radial-gradient(circle 3px at calc(100% - 8px) 8px,#cfd3d6 60%,#0000),radial-gradient(circle 3px at 8px calc(100% - 8px),#cfd3d6 60%,#0000),radial-gradient(circle 3px at calc(100% - 8px) calc(100% - 8px),#cfd3d6 60%,#0000),repeating-linear-gradient(177deg,#0000 0 6px,#0003 7px 8px),linear-gradient(#8a5a31,#5a371c);box-shadow:0 4px 0 #2b180c,0 7px 12px #0007;transition:transform .15s}
+#panel .startActions>button:hover,#panel .startActions>button:active{transform:translateX(5px)}
+#panel #btnBattleRoyale{order:2;margin:0!important;border:2px solid #2b180c!important;border-radius:7px!important;background:repeating-linear-gradient(177deg,#0000 0 6px,#0003 7px 8px),linear-gradient(#8a5a31,#5a371c)!important;text-align:left;font-family:Georgia,serif!important}
+body:has(#panel:not([hidden]):not([data-s=pause])) :is(#hud,#questText,#helpIconBtn,#targetInfo,#treasure){visibility:hidden!important}
+#go{order:1}#btnBattleRoyale{order:2}#btnMulti{order:3}#btnCfg{order:6}#btnCred{order:7}#btnHome{order:8;display:none}
+#panel #btnCreateRoom,#panel #btnJoinRoom{order:4;display:none}#panel.multi #btnCreateRoom,#panel.multi #btnJoinRoom{display:block}
+#panel[data-s=pause] :is(#btnBattleRoyale,#btnMulti,#btnCred){display:none!important}#panel[data-s=pause] #btnHome{display:block}
+#credits{max-width:min(340px,86vw);color:#2f2116;background:#efe0bd;border:3px solid #2f2116;border-radius:14px;font:15px Georgia,serif;text-align:center}
+@media(orientation:portrait){#panel{left:50%!important;top:auto;bottom:calc(10px + env(safe-area-inset-bottom))!important;transform:translateX(-50%);max-height:64dvh}#head{font-size:22px;padding:8px}#head::after{display:none}#panel .startActions>button{min-height:40px;padding:7px 20px}}
+@media(max-height:460px){#head{font-size:19px;padding:6px}#head::before,#head::after{display:none}#panel .startActions>button{min-height:34px;padding:4px 20px;font-size:13px}}
+</style>
+</head><body>
 <canvas id="view"></canvas>
 <div id="hud"><span id="life"></span><span id="score"></span></div>
 <div id="treasure" hidden></div>
@@ -402,8 +420,8 @@ body:has(#panel:not([hidden])) #aim{opacity:0}
 <div id="loadError" hidden></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 <link rel="modulepreload" href="./engine.js">
-<link rel="modulepreload" href="./game.js?v=12">
-<script type="module">import('./game.js?v=12').catch(e=>{console.error(e);const box=document.getElementById('loadError');box.hidden=false;box.textContent='No se pudo iniciar Mar de Calaveras.\n\n'+String(e?.stack||e);document.getElementById('text').textContent='No se pudo iniciar el juego 3D.'})</script>
+<link rel="modulepreload" href="./game.js?v=14">
+<script type="module">import('./game.js?v=14').catch(e=>{console.error(e);const box=document.getElementById('loadError');box.hidden=false;box.textContent='No se pudo iniciar Mar de Calaveras.\n\n'+String(e?.stack||e);document.getElementById('text').textContent='No se pudo iniciar el juego 3D.'})</script>
 <script>
 (()=>{
   const menu=document.getElementById('shipMenu');

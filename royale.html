@@ -42,7 +42,7 @@ button,input,select,a.btn{font:inherit;color:#f7ebd2;background:rgba(14,22,28,.8
 @media(max-height:460px){#map{width:96px;height:96px}#shopBtn{top:calc(112px + env(safe-area-inset-top))}#alert{top:18%}#tip{top:9%}#hud{top:calc(50px + env(safe-area-inset-top))}}
 </style></head><body>
 <canvas id="view"></canvas>
-<div id="top"><a class="btn" id="back" href="./index.html">← Menú principal</a><button id="mute" aria-label="Silenciar o activar sonido">♫</button></div>
+<div id="top"><a class="btn" id="back" href="./index.html">← Menú principal</a><button id="full" aria-label="Pantalla completa">⛶</button><button id="mute" aria-label="Silenciar o activar sonido">♫</button></div>
 <div id="lobby" class="p"><b>☠ Battle Royale</b><input id="nm" placeholder="Tu nombre" maxlength="12"><input id="rm" placeholder="Código de sala" maxlength="8"><select id="tm" aria-label="Equipo"><option value="0">Equipo Rojo</option><option value="1">Equipo Azul</option><option value="2">Equipo Verde</option><option value="3">Equipo Dorado</option></select><button id="off">🤖 Jugar offline con bots</button><button id="join">Entrar online</button><div id="list">Cada equipo necesita de 2 a 5 jugadores. El martillo, el inventario y las cajas son del modo offline.</div><button id="go" hidden>Empezar partida</button></div>
 <div id="hud" class="p" hidden>Casco <span id="hullTxt"></span><div class="bar"><i id="hullFill"></i></div><div id="healthRow">Salud <span id="healthTxt"></span><div class="bar"><i id="healthFill"></i></div></div><div id="info"></div></div>
 <canvas id="map" width="130" height="130" hidden></canvas>
@@ -357,9 +357,9 @@ function shipWake(o,h,dt){
 }
 // ===================== Battle Royale sobre el motor =====================
 const URL_='wss://mar-de-calaveras-royale.noelcraft111.workers.dev/ws';
-const NAMES_TEAM=['Rojo','Azul','Verde','Dorado','Morado (bot)','Negro (bot)'];
-const MAP_COL=['#e8503c','#3d8fe0','#3fc66a','#f0c040','#b060d0','#999999'];
-const SAIL=[[.6,.045,.03],[.03,.17,.6],[.04,.34,.09],[.75,.42,.03],[.27,.05,.42],[.07,.07,.08]];
+const NAMES_TEAM=['Rojo','Azul','Verde','Dorado','Morado (bot)','Negro (bot)','Turquesa (bot)','Rosa (bot)'];
+const MAP_COL=['#e8503c','#3d8fe0','#3fc66a','#f0c040','#b060d0','#999999','#30d0c8','#f080b0'];
+const SAIL=[[.6,.045,.03],[.03,.17,.6],[.04,.34,.09],[.75,.42,.03],[.27,.05,.42],[.07,.07,.08],[.03,.4,.4],[.7,.12,.3]];
 const NAMES={hull:'Casco (+vida)',sail:'Velas (+velocidad)',cannon:'Cañón (+daño)',musket:'Mosquetes',saber:'Sables (embestida)'},COST={hull:3,sail:3,cannon:4,musket:5,saber:3};
 const rnd=(a,b)=>a+Math.random()*(b-a), dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const cam=world.camera; cam.fov=66; cam.updateProjectionMatrix();
@@ -527,7 +527,7 @@ function updateShipWear(v,s,dt){
 function startOffline(){
   mode='off';me={id:1,team:0};
   const isles=[];for(let i=0;i<13;i++){const a=i*2.4,r=i<3?130:170+(i-3)*38;isles.push({x:Math.cos(a)*r,z:Math.sin(a)*r,r:i<3?28:rnd(22,36),market:i<3,gold:i<3?0:8,acc:0});}
-  const ships=[0,1,2,3,4,5].map(t=>{const a=t/6*Math.PI*2;return {team:t,x:Math.sin(a)*500,z:Math.cos(a)*500,h:a+Math.PI,v:0,hp:t?110:100,max:t?110:100,gold:0,turn:0,thr:0,cd:3,cap:t?null:1,up:{hull:0,sail:0,cannon:0,musket:0,saber:0},health:100,disabled:false,sinkTimer:0,dead:false};});
+  const ships=[0,1,2,3,4,5,6,7].map(t=>{const a=t/8*Math.PI*2;return {team:t,x:Math.sin(a)*500,z:Math.cos(a)*500,h:a+Math.PI,v:0,hp:t?110:100,max:t?110:100,gold:0,turn:0,thr:0,cd:3,cap:t?null:1,up:{hull:0,sail:0,cannon:0,musket:0,saber:0},health:100,disabled:false,sinkTimer:0,dead:false};});
   Object.defineProperty(ships[0],'maxHp',{get(){return this.max;}});
   shipState=ships[0];
   sim={isles,ships,balls:[],haz:[],next:20,winner:null,zone:650};
@@ -561,7 +561,7 @@ function playerFire(){
   }
   updateHotbar();
 }
-function damageBot(s,amount){s.hp=Math.max(0,s.hp-amount);if(s.hp<=0&&!s.dead){s.dead=true;if(views[s.team])cannonBlast(s.x,3,s.z,'hull',1.4);}}
+function damageBot(s,amount){s.hp=Math.max(0,s.hp-amount);if(s.hp<=0&&!s.dead){s.dead=true;showTip('Barco '+NAMES_TEAM[s.team]+' hundido · Quedan '+sim.ships.filter(o=>!o.dead).length);if(views[s.team])cannonBlast(s.x,3,s.z,'hull',1.4);}}
 function defeat(reason){const s=shipState;if(s.dead)return;s.dead=true;s.disabled=true;s.hp=0;sim.reason=reason;cannonBlast(s.x,3,s.z,'hull',1.5);$('shop').hidden=true;}
 function simStep(dt){
   const {ships,isles}=sim;if(sim.winner!==null)return;
@@ -624,6 +624,7 @@ $('join').onclick=()=>{sound.start();const room=($('rm').value||'MAR1').toUpperC
     if(m.t==='s')st=m;};};
 $('go').onclick=()=>send({t:'start'});
 $('off').onclick=()=>{sound.start();if(ws){ws.onclose=null;ws.close();ws=null;}startOffline();};
+$('full').onclick=()=>{const d=document,e=d.documentElement;if(d.fullscreenElement||d.webkitFullscreenElement)(d.exitFullscreen||d.webkitExitFullscreen).call(d);else(e.requestFullscreen||e.webkitRequestFullscreen)?.call(e);};
 $('again').onclick=()=>location.reload();
 
 // ---------- controles ----------

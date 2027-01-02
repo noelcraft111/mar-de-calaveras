@@ -781,7 +781,7 @@ function updateProjectiles(dt){
 const sound=createSound(); sound.layer('mar','lowpass',.4,.6); sound.layer('viento','bandpass',.6);
 let muted=false; $('mute').onclick=()=>{muted=sound.mute();$('mute').textContent=muted?'🔇 Silencio':'♫ Sonido';};
 $('pause').onclick=()=>togglePause();
-function togglePause(force){if(!on)return;paused=force===undefined?!paused:!!force;const battleButton=$('btnBattleRoyale');if(battleButton)battleButton.hidden=paused;$('panel').hidden=!paused;if(paused){document.exitPointerLock?.();$('head').textContent='Partida en pausa';$('text').textContent='El mar puede esperar. Cuando estés listo, continúa tu aventura.';$('go').textContent='Continuar';$('pause').textContent='▶ Seguir';sound.set('mar',0,380);sound.set('viento',0,700);}else{$('pause').textContent='Ⅱ Pausa';$('panel').hidden=true;}}
+function togglePause(force){if(!on)return;paused=force===undefined?!paused:!!force;const battleButton=$('btnBattleRoyale');if(battleButton)battleButton.hidden=paused;$('panel').hidden=!paused;$('panel').dataset.s='pause';if(paused){document.exitPointerLock?.();$('head').textContent='Partida en pausa';$('text').textContent='El mar puede esperar. Cuando estés listo, continúa tu aventura.';$('go').textContent='Continuar';$('pause').textContent='▶ Seguir';sound.set('mar',0,380);sound.set('viento',0,700);}else{$('pause').textContent='Ⅱ Pausa';$('panel').hidden=true;}}
 
 const balls=[], foes=[]; const ballG=new THREE.SphereGeometry(.35,10,8);
 function puff(x,y,z,n=14){ for(let i=0;i<n;i++) smoke.emit(x,y,z,R(-3,3),R(0,3),R(-3,3),R(.8,2.2),R(.6,1.6)); }
@@ -838,7 +838,7 @@ function hud(){
  const targetInfo=$('targetInfo');targetInfo.hidden=!on||!aimed; if(aimed){$('targetName').textContent=`RIVAL ${Math.round(aimDist)} m`;$('targetFill').style.width=`${clamp(aimed.hp/4,0,1)*100}%`;}
 }
 function collectChests(at,range){let changed=false;for(const c of chests)if(c.visible&&Math.hypot(c.position.x-at.x,c.position.z-at.z)<range){c.visible=false;got++;if(c.userData.saveId){openedChests.add(c.userData.saveId);changed=true;}[523,659,784].forEach((h,i)=>sound.note(h,{delay:i*.09}));}if(changed)saveWorldProgress();hud();}
-function end(title,msg){ on=false; paused=false; $('pause').textContent='Ⅱ Pausa'; $('treasure').hidden=true; $('oxygen').hidden=true; $('head').textContent=title; $('text').textContent=msg; $('go').textContent='Jugar otra vez'; $('panel').hidden=false; $('pad').hidden=true;$('hotbar').hidden=true;syncAttackButton();$('hint').textContent='';$('hint').classList.remove('show');noticeTimer=0; document.exitPointerLock?.(); }
+function end(title,msg){ $('panel').dataset.s='end'; on=false; paused=false; $('pause').textContent='Ⅱ Pausa'; $('treasure').hidden=true; $('oxygen').hidden=true; $('head').textContent=title; $('text').textContent=msg; $('go').textContent='Jugar otra vez'; $('panel').hidden=false; $('pad').hidden=true;$('hotbar').hidden=true;syncAttackButton();$('hint').textContent='';$('hint').classList.remove('show');noticeTimer=0; document.exitPointerLock?.(); }
 $('go').onclick=()=>{ if(paused){togglePause(false);return;} sound.start(); for(const f of foes)scene.remove(f.o);for(const b of balls)scene.remove(b.m);for(const d of debris)scene.remove(d.m);debris.length=0;foes.length=balls.length=0;playerSinking=null; chests.forEach(c=>c.visible=!openedChests.has(c.userData.saveId));relicsFound=0;deepCachesFound=0;relics.forEach(r=>{r.found=false;r.group.visible=true;});deepCaches.forEach(c=>{c.found=false;c.group.visible=true;});touchMove.x=touchMove.y=0;if(stickKnob)stickKnob.style.transform='translate(0,0)'; p.set(0,0,0); me.h=Math.PI; me.v=0; life=100; got=sunk=0; spawnIn=20; paused=false; $('pause').textContent='Ⅱ Pausa'; gear=0;diving=false;land=false;fly=null;boardedEnemy=null;boardedLocal.set(0,1.88,0);swordEquipped=false;swordCooldown=0;swordSwing=0;swordDrawAmount=0;$('swordSlot').classList.remove('selected');$('swordSlot').setAttribute('aria-pressed','false');$('swordSlot').querySelector('.itemName').textContent='Espada';hp=100; hop=hopV=0; coins.forEach(q=>q.visible=true); water(false); loot=0; guns=1; missionIndex=0;missionActive=false;missionDone.fill(false);crewRole=0; pearls.forEach(q=>q.visible=true); Object.assign(man,{x:0,z:-3,yaw:0,pitch:-.08,helm:false}); keys.clear();noticeTimer=0;$('hint').classList.remove('show');on=true;$('hotbar').hidden=false;$('panel').hidden=true;$('treasure').hidden=false;$('go').blur();$('pad').hidden=!matchMedia('(pointer:coarse)').matches;if(!missionDone[missionIndex])missionActive=true;syncAttackButton();hud(); };
 function collide(q){ for(const s of isles){ const dx=q.x-s.x, dz=q.z-s.z, d=Math.hypot(dx,dz), m=s.r+6; if(d<m){ q.x=s.x+dx/d*m; q.z=s.z+dz/d*m; return true; } } return false; }
 const move=(s,v,dt)=>{ s.o.position.x+=Math.sin(s.h)*v*dt; s.o.position.z+=Math.cos(s.h)*v*dt; };
@@ -899,6 +899,28 @@ if(x||y)man.bob+=dt*(run?12:9);}
  if(on&&!playerSinking&&got>=10)end('¡Tesoro conseguido!',`Eres el terror de los mares. Barcos hundidos: ${sunk}.`);
 }
 
+// --- Menú de inicio: botones extra y cámara cinematográfica ---
+const actions=$('panel').querySelector('.startActions');
+actions.insertAdjacentHTML('beforeend','<button id="btnMulti" type="button">🌐 Multijugador</button><button id="btnCfg" type="button">⚙ Configuración</button><button id="btnCred" type="button">📜 Créditos</button><button id="btnHome" type="button">⌂ Menú principal</button>');
+document.body.insertAdjacentHTML('beforeend','<dialog id="credits"><h2>Créditos</h2><p>Mar de Calaveras<br>Motor engine.js (MIT) · Enrique Rocha<br>Gráficos con Three.js</p><form method="dialog"><button>Cerrar</button></form></dialog>');
+$('go').textContent='▶ Jugar';if($('btnBattleRoyale'))$('btnBattleRoyale').textContent='⚔ Battle Royale';
+$('btnMulti').onclick=()=>$('panel').classList.toggle('multi');
+$('btnCfg').onclick=e=>{e.stopPropagation();$('gfxBtn').click();};
+$('btnCred').onclick=()=>$('credits').showModal();
+$('btnHome').onclick=()=>location.reload();
+let menuMix=1;const menuEye=new THREE.Vector3(),menuAt=new THREE.Vector3(),menuQ=new THREE.Quaternion(),menuM=new THREE.Matrix4(),menuSun=new THREE.Vector3();
+function menuCamera(cam,dt){
+ menuMix=on?damp(menuMix,0,2.4,dt):1;if(menuMix<.002)return;
+ const tall=cam.aspect<1;me.o.updateMatrixWorld();
+ me.o.localToWorld(menuEye.set(tall?7:8,4.5,tall?25:17));me.o.localToWorld(menuAt.set(tall?0:-6,tall?-1:2.5,0));
+ menuQ.setFromRotationMatrix(menuM.lookAt(menuEye,menuAt,cam.up));
+ cam.position.lerp(menuEye,menuMix);cam.quaternion.slerp(menuQ,menuMix);
+ if(!on){ // sol bajo de amanecer a la derecha del encuadre, y espuma en la proa
+  menuSun.set(.75,.12,-.65).applyQuaternion(menuQ);menuSun.y=.13;world.uniforms.uSun.value.copy(menuSun.normalize());
+  me.o.localToWorld(menuAt.set((Math.random()-.5)*2,.2,5));
+  if(!reducedMotion)spray.emit(menuAt.x,menuAt.y,menuAt.z,R(-2,2),R(1,4),R(-2,2),R(.3,.8),R(.4,1));}
+ cam.updateMatrixWorld(true);
+}
 function frame(dt){ if(paused)return; for(const k of chests){ k.rotation.y+=dt*(reducedMotion?.18:1); k.position.y=.6+wave(k.position.x,k.position.z,time); }
  const seaCenter=away()?sw:p;if(gfx.waves||!sea.userData.set){sea.userData.set=1;moveSea(seaCenter.x,seaCenter.z);}else sea.position.set(Math.round(seaCenter.x/4.8)*4.8,0,Math.round(seaCenter.z/4.8)*4.8);if(boardedEnemy&&foes.includes(boardedEnemy)){boardedEnemy.o.updateMatrixWorld();sw.copy(boardedEnemy.o.localToWorld(_v1.copy(boardedLocal)));}
  const showDown=on&&diving;$('downButton').hidden=!showDown;if(!showDown)releaseDown();
@@ -909,7 +931,7 @@ function frame(dt){ if(paused)return; for(const k of chests){ k.rotation.y+=dt*(
  const swing=swordSwing>0?1-swordSwing/.42:0;
  // El arma es un objeto de la escena, no un hijo de la cámara: sigue la cámara en espacio mundo.
  // Así el renderizador de Three.js sí la dibuja en móviles y escritorio.
- cam.updateMatrixWorld(true);
+ menuCamera(cam,dt);cam.updateMatrixWorld(true);
  const swordOffset=_v2.set((hands[1]==='sword'?-.49:.49)+Math.sin(time*2.1)*.016,-.46+Math.sin(man.bob)*.035+(1-swordDrawAmount)*.76,-1.30).applyQuaternion(cam.quaternion);
  swordRig.position.copy(cam.position).add(swordOffset);
  swordRig.quaternion.copy(cam.quaternion).multiply(_q1.setFromEuler(_e1.set(-.16,hands[1]==='sword'?.18:-.18,hands[1]==='sword'?.24:-.24,'XYZ')));
@@ -1312,7 +1334,7 @@ extraStep=dt=>{
  // Reloj compartido: un día dura 8 min y hay tormenta 1 min de cada 5
  const ear=away()?sw:p; sound.ear.x=ear.x;sound.ear.z=ear.z;sound.ear.yaw=man.yaw;
  const now=Date.now()/1000, cycle=now/480*Math.PI*2;
- const sunAngle=cycle, sunY=Math.sin(sunAngle), sunX=Math.cos(sunAngle)*.82, sunZ=-.58;
+ const sunAngle=on?cycle:.16, sunY=Math.sin(sunAngle), sunX=Math.cos(sunAngle)*.82, sunZ=-.58;
  const sunDirNow=U.uSun.value.set(sunX,sunY,sunZ).normalize();
  U.uMoon.value.copy(sunDirNow).negate();
  const day=clamp((sunY+.12)/.55,0,1), s=now%300, storm=clamp(Math.min(s-240,300-s)/12,0,1);
