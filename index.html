@@ -420,8 +420,8 @@ body:has(#panel:not([hidden]):not([data-s=pause])) :is(#hud,#questText,#helpIcon
 <div id="loadError" hidden></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 <link rel="modulepreload" href="./engine.js">
-<link rel="modulepreload" href="./game.js?v=15">
-<script type="module">import('./game.js?v=15').catch(e=>{console.error(e);const box=document.getElementById('loadError');box.hidden=false;box.textContent='No se pudo iniciar Mar de Calaveras.\n\n'+String(e?.stack||e);document.getElementById('text').textContent='No se pudo iniciar el juego 3D.'})</script>
+<link rel="modulepreload" href="./game.js?v=16">
+<script type="module">import('./game.js?v=16').catch(e=>{console.error(e);const box=document.getElementById('loadError');box.hidden=false;box.textContent='No se pudo iniciar Mar de Calaveras.\n\n'+String(e?.stack||e);document.getElementById('text').textContent='No se pudo iniciar el juego 3D.'})</script>
 <script>
 (()=>{
   const menu=document.getElementById('shipMenu');
